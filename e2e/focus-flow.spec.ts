@@ -64,8 +64,7 @@ test('AXIS full focus, ascent map, kanban, audio, and light/dark flow', async ({
   await page.waitForTimeout(300);
   await page.screenshot({ path: path.join(SHOT_DIR, 'axis-map-dark.png') });
 
-  // Switch to Dot-Matrix Card widget on Dark Map briefly
-  await page.getByRole('button', { name: /switch music widget style/i }).click();
+  // Return to Lock-In on dark theme
   await page.getByRole('button', { name: /lock-in/i }).click();
   await page.screenshot({ path: path.join(SHOT_DIR, 'axis-lockin-dark.png') });
 

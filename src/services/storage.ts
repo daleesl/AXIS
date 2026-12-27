@@ -36,9 +36,7 @@ export const DEFAULT_AMBIENT_VOLUMES: Record<AmbientChannel, number> = {
 export function createDefaultPersistedState(): PersistedState {
   const settings: AppSettings = {
     theme: 'light',
-    dndEnabled: true,
     autoRevealOnBreak: true,
-    widgetStyle: 'vinyl',
     timer: { ...DEFAULT_TIMER_SETTINGS },
     ambientVolumes: { ...DEFAULT_AMBIENT_VOLUMES },
     lastYouTubeUrl: '',
@@ -133,10 +131,8 @@ export function loadPersistedState(): PersistedState {
 
     const settings: AppSettings = {
       theme: rawSettings.theme === 'dark' ? 'dark' : 'light',
-      dndEnabled: typeof rawSettings.dndEnabled === 'boolean' ? rawSettings.dndEnabled : true,
       autoRevealOnBreak:
         typeof rawSettings.autoRevealOnBreak === 'boolean' ? rawSettings.autoRevealOnBreak : true,
-      widgetStyle: rawSettings.widgetStyle === 'dotMatrix' ? 'dotMatrix' : 'vinyl',
       timer: timerSettings,
       ambientVolumes: {
         rain: clampUnit(rawAmbient.rain, 0),

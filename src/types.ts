@@ -6,8 +6,6 @@ export type TimerPhase = 'focus' | 'shortBreak' | 'longBreak';
 
 export type TimerStatus = 'idle' | 'running' | 'paused';
 
-export type CompactWidgetStyle = 'vinyl' | 'dotMatrix';
-
 export type KanbanColumn = 'todo' | 'doing' | 'done';
 
 export type AmbientChannel = 'rain' | 'wind' | 'vinyl' | 'brownNoise';
@@ -75,9 +73,7 @@ export interface KanbanState {
 
 export interface AppSettings {
   theme: ThemeMode;
-  dndEnabled: boolean;
   autoRevealOnBreak: boolean;
-  widgetStyle: CompactWidgetStyle;
   timer: TimerSettings;
   ambientVolumes: Record<AmbientChannel, number>;
   lastYouTubeUrl: string;

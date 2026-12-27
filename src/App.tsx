@@ -18,6 +18,7 @@ import {
 } from './domain/kanban';
 import {
   advanceTimerPhase,
+  createInitialTimerState,
   formatClockParts,
   getPhaseDurationMs,
   pauseTimer,
@@ -45,6 +46,7 @@ import type {
   KanbanColumn,
   PersistedState,
   TimerPhase,
+  TimerSettings,
   TrackItem,
   ViewMode,
 } from './types';
@@ -55,6 +57,8 @@ export default function App() {
   const [audioOpen, setAudioOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isFullscreenNavOpen, setIsFullscreenNavOpen] = useState(false);
 
   const [localTracks, setLocalTracks] = useState<TrackItem[]>([]);
   const [activeTrackId, setActiveTrackId] = useState<string>(BUILTIN_TRACKS[0].id);
@@ -113,6 +117,26 @@ export default function App() {
   }, [state.settings.theme]);
 
   useEffect(() => {
+    const onFullscreenChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+  }, []);
+
+  const handleToggleFullscreen = useCallback(async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else if (document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch {
+      // fullscreen may be blocked in embedded previews
+    }
+  }, []);
+
+  useEffect(() => {
     savePersistedState(state);
   }, [state]);
 
@@ -167,7 +191,7 @@ export default function App() {
         : prev.ascent;
     const nextKanban = wasFocus ? incrementActiveTaskPomodoro(prev.kanban) : prev.kanban;
 
-    ambientRef.current?.playPhaseChime(prev.settings.dndEnabled);
+    ambientRef.current?.playPhaseChime();
     if (wasFocus && prev.settings.autoRevealOnBreak) {
       setView('ascent');
     }
@@ -239,6 +263,15 @@ export default function App() {
   const handleResetTimer = useCallback(() => {
     setState((prev) => ({ ...prev, timer: resetTimerPhase(prev.timer, prev.settings.timer) }));
   }, []);
+
+  const handleResetClimb = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      ascent: resetCurrentClimb(prev.ascent),
+      timer: createInitialTimerState(prev.settings.timer),
+    }));
+    showToast('Trail reset to Kawaguchiko.');
+  }, [showToast]);
 
   const handleSkipPhase = useCallback(() => {
     setState((prev) => handlePhaseCompleted(prev));
@@ -475,6 +508,27 @@ export default function App() {
     });
   }, []);
 
+  const handleUpdateTimerSettings = useCallback((patch: Partial<TimerSettings>) => {
+    setState((prev) => {
+      const nextTimerSettings = { ...prev.settings.timer, ...patch };
+      const nextDuration = getPhaseDurationMs(prev.timer.phase, nextTimerSettings);
+      const keepRemaining = prev.timer.status !== 'idle' && nextDuration === prev.timer.durationMs;
+      return {
+        ...prev,
+        settings: { ...prev.settings, timer: nextTimerSettings },
+        timer: keepRemaining
+          ? prev.timer
+          : {
+              ...prev.timer,
+              status: 'idle',
+              durationMs: nextDuration,
+              remainingMs: nextDuration,
+              endsAt: null,
+            },
+      };
+    });
+  }, []);
+
   const handleAddTask = useCallback((title: string, note: string) => {
     setState((prev) => ({
       ...prev,
@@ -553,11 +607,6 @@ export default function App() {
             theme: prev.settings.theme === 'light' ? 'dark' : 'light',
           },
         }));
-      } else if (event.key.toLowerCase() === 'd') {
-        setState((prev) => ({
-          ...prev,
-          settings: { ...prev.settings, dndEnabled: !prev.settings.dndEnabled },
-        }));
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -565,6 +614,7 @@ export default function App() {
   }, [handleToggleTimer]);
 
   const anyAmbientActive = Object.values(state.settings.ambientVolumes).some((v) => v > 0);
+  const fullscreenNavVisible = isFullscreen && isFullscreenNavOpen;
   const musicProps = {
     track: activeTrack,
     isPlaying: isMusicPlaying,
@@ -593,27 +643,13 @@ export default function App() {
     <div className="relative min-h-screen bg-[var(--bg)] text-[var(--ink)]">
       <TopBar
         view={view}
-        theme={state.settings.theme}
-        dndEnabled={state.settings.dndEnabled}
         isAudioPlaying={isMusicPlaying || anyAmbientActive}
+        isFullscreen={isFullscreen}
+        isRevealed={isFullscreenNavOpen}
+        onRevealChange={setIsFullscreenNavOpen}
         openTasksCount={openTasksCount}
-        overlayMode={view === 'ascent'}
         onViewChange={setView}
-        onToggleDnd={() =>
-          setState((prev) => ({
-            ...prev,
-            settings: { ...prev.settings, dndEnabled: !prev.settings.dndEnabled },
-          }))
-        }
-        onToggleTheme={() =>
-          setState((prev) => ({
-            ...prev,
-            settings: {
-              ...prev.settings,
-              theme: prev.settings.theme === 'light' ? 'dark' : 'light',
-            },
-          }))
-        }
+        onToggleFullscreen={() => void handleToggleFullscreen()}
         onOpenAudio={() => setAudioOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenPiP={() => void handleOpenPiP()}
@@ -623,18 +659,18 @@ export default function App() {
         <LockInView
           phase={state.timer.phase}
           status={state.timer.status}
+          isFullscreen={isFullscreen}
           timerSettings={state.settings.timer}
           minutes={clock.minutes}
           seconds={clock.seconds}
-          phaseProgress={phaseProgress}
           intention={state.intention}
           activeTask={activeTask}
-          ascent={ascentSnapshot}
           musicProps={musicProps}
           onStartPause={handleToggleTimer}
           onReset={handleResetTimer}
           onSkip={handleSkipPhase}
           onSelectPhase={handleSelectPhase}
+          onUpdateTimerSettings={handleUpdateTimerSettings}
           onIntentionChange={(intention) => setState((prev) => ({ ...prev, intention }))}
           onCompleteActiveTask={handleCompleteActiveTask}
           onOpenBoard={() => setView('board')}
@@ -646,30 +682,23 @@ export default function App() {
           theme={state.settings.theme}
           phase={state.timer.phase}
           status={state.timer.status}
+          isFullscreen={isFullscreen}
+          navRevealed={fullscreenNavVisible}
           minutes={clock.minutes}
           seconds={clock.seconds}
           ascent={ascentSnapshot}
-          totalSummits={state.ascent.totalSummits}
-          widgetStyle={state.settings.widgetStyle}
           musicProps={musicProps}
           onStartPause={handleToggleTimer}
           onSkip={handleSkipPhase}
-          onToggleWidgetStyle={() =>
-            setState((prev) => ({
-              ...prev,
-              settings: {
-                ...prev.settings,
-                widgetStyle: prev.settings.widgetStyle === 'vinyl' ? 'dotMatrix' : 'vinyl',
-              },
-            }))
-          }
-          onOpenPiP={() => void handleOpenPiP()}
+          onResetTrail={handleResetClimb}
         />
       )}
 
       {view === 'board' && (
         <KanbanView
           kanban={state.kanban}
+          isFullscreen={isFullscreen}
+          navRevealed={fullscreenNavVisible}
           onAddTask={handleAddTask}
           onMoveTask={handleMoveTask}
           onDeleteTask={handleDeleteTask}
@@ -702,16 +731,7 @@ export default function App() {
         settings={state.settings}
         onClose={() => setSettingsOpen(false)}
         onUpdateSettings={handleUpdateSettings}
-        onResetClimb={() =>
-          setState((prev) => ({
-            ...prev,
-            ascent: resetCurrentClimb(prev.ascent),
-            timer: {
-              ...resetTimerPhase(prev.timer, prev.settings.timer),
-              completedFocusInCycle: 0,
-            },
-          }))
-        }
+        onResetClimb={handleResetClimb}
       />
 
       {toast && (

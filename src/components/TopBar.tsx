@@ -1,25 +1,25 @@
+import { useCallback, useEffect, useRef } from 'react';
 import {
   Headphones,
   LayoutGrid,
   Map as MapIcon,
-  Moon,
+  Maximize2,
+  Minimize2,
   PictureInPicture2,
-  SlidersHorizontal,
-  Sun,
+  Settings,
   Timer,
 } from 'lucide-react';
-import type { ThemeMode, ViewMode } from '../types';
+import type { ViewMode } from '../types';
 
 interface TopBarProps {
   view: ViewMode;
-  theme: ThemeMode;
-  dndEnabled: boolean;
   isAudioPlaying: boolean;
+  isFullscreen: boolean;
+  isRevealed: boolean;
   openTasksCount: number;
-  overlayMode?: boolean;
   onViewChange: (view: ViewMode) => void;
-  onToggleDnd: () => void;
-  onToggleTheme: () => void;
+  onToggleFullscreen: () => void;
+  onRevealChange: (revealed: boolean) => void;
   onOpenAudio: () => void;
   onOpenSettings: () => void;
   onOpenPiP: () => void;
@@ -27,34 +27,97 @@ interface TopBarProps {
 
 export function TopBar({
   view,
-  theme,
-  dndEnabled,
   isAudioPlaying,
+  isFullscreen,
+  isRevealed,
   openTasksCount,
-  overlayMode = false,
   onViewChange,
-  onToggleDnd,
-  onToggleTheme,
+  onToggleFullscreen,
+  onRevealChange,
   onOpenAudio,
   onOpenSettings,
   onOpenPiP,
 }: TopBarProps) {
+  const hideTimerRef = useRef<number | null>(null);
+
+  const clearHideTimer = useCallback(() => {
+    if (hideTimerRef.current !== null) {
+      window.clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+  }, []);
+
+  const reveal = useCallback(() => {
+    clearHideTimer();
+    onRevealChange(true);
+  }, [clearHideTimer, onRevealChange]);
+
+  const scheduleHide = useCallback(() => {
+    clearHideTimer();
+    hideTimerRef.current = window.setTimeout(() => {
+      onRevealChange(false);
+    }, 100);
+  }, [clearHideTimer, onRevealChange]);
+
+  useEffect(() => {
+    clearHideTimer();
+    onRevealChange(false);
+    if (!isFullscreen) return undefined;
+
+    const onMouseMove = (event: MouseEvent) => {
+      if (event.clientY <= 24) {
+        reveal();
+      }
+    };
+    window.addEventListener('mousemove', onMouseMove);
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      clearHideTimer();
+    };
+  }, [isFullscreen, clearHideTimer, reveal, onRevealChange]);
+
+  const isCollapsed = isFullscreen && !isRevealed;
+
   const navItems: Array<{ id: ViewMode; label: string; icon: typeof Timer }> = [
     { id: 'lock-in', label: 'LOCK-IN', icon: Timer },
     { id: 'ascent', label: 'ASCENT', icon: MapIcon },
     { id: 'board', label: 'BOARD', icon: LayoutGrid },
   ];
 
+  const headerClassName = isFullscreen
+    ? [
+        'fixed inset-x-0 top-0 z-40 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--bg)]/95 px-4 py-3 backdrop-blur-md transition-transform duration-150 ease-out motion-reduce:transition-none sm:grid sm:grid-cols-[1fr_auto_1fr] sm:items-center sm:px-6',
+        isRevealed ? 'translate-y-0 shadow-lg' : '-translate-y-full pointer-events-none',
+      ].join(' ')
+    : 'relative z-20 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--bg)] px-4 py-3 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:items-center sm:px-6';
+
   return (
-    <header
-      className={[
-        'flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-6',
-        overlayMode
-          ? 'absolute inset-x-0 top-0 z-20 border-b border-[var(--line)] bg-[var(--surface-overlay)] backdrop-blur-md'
-          : 'relative z-20 border-b border-[var(--line)] bg-[var(--bg)]',
-      ].join(' ')}
-    >
-      <div className="flex items-center gap-3">
+    <>
+      {isCollapsed && (
+        <div
+          data-testid="fullscreen-nav-trigger"
+          onMouseEnter={reveal}
+          className="fixed inset-x-0 top-0 z-40 h-6"
+          aria-hidden="true"
+        />
+      )}
+      <header
+        data-collapsed={isCollapsed ? 'true' : 'false'}
+        onMouseEnter={isFullscreen ? reveal : undefined}
+        onMouseLeave={isFullscreen ? scheduleHide : undefined}
+        onFocus={isFullscreen ? reveal : undefined}
+        onBlur={
+          isFullscreen
+            ? (e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  scheduleHide();
+                }
+              }
+            : undefined
+        }
+        className={headerClassName}
+      >
+      <div className="flex items-center gap-3 sm:justify-self-start">
         <button
           type="button"
           onClick={() => onViewChange('lock-in')}
@@ -67,29 +130,15 @@ export function TopBar({
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="1.9"
+            strokeLinecap="round"
             aria-hidden="true"
           >
-            <path d="M12 3L21 20H3L12 3Z" />
-            <line x1="12" y1="3" x2="12" y2="20" strokeWidth="1.4" />
+            <circle cx="12" cy="12" r="6.8" strokeWidth="1.75" />
+            <line x1="17.2" y1="2.4" x2="6.8" y2="21.6" strokeWidth="1.75" />
+            <circle cx="12" cy="12" r="1.9" fill="currentColor" stroke="none" />
+            <circle cx="17.2" cy="2.4" r="1.35" fill="currentColor" stroke="none" />
           </svg>
           <span className="font-display-clock text-sm font-extrabold tracking-[0.22em]">AXIS</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onToggleDnd}
-          aria-pressed={dndEnabled}
-          className={[
-            'hidden items-center gap-2 rounded-full border px-3 py-1.5 text-[11px] font-medium tracking-[0.04em] transition-colors sm:inline-flex',
-            dndEnabled
-              ? 'border-[var(--invert-bg)] bg-[var(--invert-bg)] text-[var(--invert-ink)]'
-              : 'border-[var(--line-strong)] bg-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]',
-          ].join(' ')}
-        >
-          <Moon className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Do Not Disturb</span>
-          <span className="opacity-70">{dndEnabled ? 'On' : 'Off'}</span>
         </button>
       </div>
 
@@ -122,7 +171,7 @@ export function TopBar({
         })}
       </nav>
 
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-1.5 sm:justify-self-end">
         <button
           type="button"
           onClick={onOpenAudio}
@@ -148,14 +197,20 @@ export function TopBar({
 
         <button
           type="button"
-          onClick={onToggleTheme}
-          aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
-          className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--line)] text-[var(--ink)] transition-colors hover:border-[var(--line-strong)]"
+          onClick={onToggleFullscreen}
+          aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+          title={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+          className={[
+            'inline-flex h-8 w-8 items-center justify-center rounded-full border transition-colors',
+            isFullscreen
+              ? 'border-[var(--invert-bg)] bg-[var(--invert-bg)] text-[var(--invert-ink)]'
+              : 'border-[var(--line)] text-[var(--ink)] hover:border-[var(--line-strong)]',
+          ].join(' ')}
         >
-          {theme === 'light' ? (
-            <Moon className="h-3.5 w-3.5" aria-hidden="true" />
+          {isFullscreen ? (
+            <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
           ) : (
-            <Sun className="h-3.5 w-3.5" aria-hidden="true" />
+            <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
           )}
         </button>
 
@@ -163,11 +218,13 @@ export function TopBar({
           type="button"
           onClick={onOpenSettings}
           aria-label="Open settings"
+          title="General settings"
           className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--line)] text-[var(--ink)] transition-colors hover:border-[var(--line-strong)]"
         >
-          <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+          <Settings className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       </div>
-    </header>
+      </header>
+    </>
   );
 }
