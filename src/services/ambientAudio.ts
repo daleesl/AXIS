@@ -281,8 +281,7 @@ export class AmbientAudioEngine {
     return this.activeLoopId;
   }
 
-  playPhaseChime(muted: boolean): void {
-    if (muted) return;
+  playPhaseChime(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;

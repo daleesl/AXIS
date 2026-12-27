@@ -52,101 +52,109 @@ export function InlineMusicBar({
   onOpenDrawer,
 }: MusicPlayerProps) {
   const hasFiniteDuration = Number.isFinite(duration) && duration > 0;
-  const max = hasFiniteDuration ? duration : 100;
-  const value = hasFiniteDuration ? Math.min(duration, currentTime) : isPlaying ? 36 : 0;
 
   return (
-    <div className="mx-auto w-full max-w-md px-2">
-      <div className="mb-1.5 flex items-center justify-between gap-3">
+    <div className="mx-auto w-full max-w-[560px] rounded-2xl border border-[var(--line)] bg-[var(--surface)] px-3.5 py-2.5 sm:px-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <button
           type="button"
           onClick={onOpenDrawer}
-          className="truncate text-[11px] font-medium tracking-[0.08em] text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]"
+          className="flex min-w-0 flex-1 items-center gap-3 text-left transition-opacity hover:opacity-80"
         >
-          {track.title}
+          <span
+            className="dot-grille-sm h-[34px] w-[34px] shrink-0 rounded-lg border border-[var(--line-strong)] bg-[var(--bg)]"
+            aria-hidden="true"
+          />
+          <div className="min-w-0">
+            <div className="truncate text-[11px] font-semibold tracking-[0.08em] text-[var(--ink)]">
+              {track.title}
+            </div>
+            <div className="mt-0.5 truncate text-[9px] font-medium uppercase tracking-[0.16em] text-[var(--ink-subtle)]">
+              {track.artist} · {hasFiniteDuration ? `${formatShortTime(currentTime)} / ${formatShortTime(duration)}` : 'LIVE LOOP'}
+            </div>
+          </div>
         </button>
-        <button
-          type="button"
-          onClick={onToggleLike}
-          aria-label={isLiked ? 'Remove track from favorites' : 'Favorite track'}
-          aria-pressed={isLiked}
-          className="text-[var(--ink)] transition-opacity hover:opacity-70"
-        >
-          <Heart className="h-3.5 w-3.5" fill={isLiked ? 'currentColor' : 'none'} aria-hidden="true" />
-        </button>
+
+        <div className="flex shrink-0 items-center justify-center gap-3.5 sm:justify-end">
+          <button
+            type="button"
+            onClick={onToggleRepeat}
+            aria-label="Toggle repeat"
+            aria-pressed={repeat}
+            className={[
+              'transition-opacity hover:opacity-100',
+              repeat ? 'text-[var(--ink)] opacity-100' : 'text-[var(--ink-muted)] opacity-60',
+            ].join(' ')}
+          >
+            <Repeat className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={onPrev}
+            aria-label="Previous track"
+            className="text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]"
+          >
+            <SkipBack className="h-3.5 w-3.5" fill="currentColor" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={onTogglePlay}
+            aria-label={isPlaying ? 'Pause music' : 'Play music'}
+            className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--line-strong)] text-[var(--ink)] transition-colors hover:border-[var(--ink)] hover:bg-[var(--surface-elevated)]"
+          >
+            {isPlaying ? (
+              <Pause className="h-3 w-3" fill="currentColor" aria-hidden="true" />
+            ) : (
+              <Play className="ml-0.5 h-3 w-3" fill="currentColor" aria-hidden="true" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={onNext}
+            aria-label="Next track"
+            className="text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]"
+          >
+            <SkipForward className="h-3.5 w-3.5" fill="currentColor" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={onToggleShuffle}
+            aria-label="Toggle shuffle"
+            aria-pressed={shuffle}
+            className={[
+              'transition-opacity hover:opacity-100',
+              shuffle ? 'text-[var(--ink)] opacity-100' : 'text-[var(--ink-muted)] opacity-60',
+            ].join(' ')}
+          >
+            <Shuffle className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={onToggleLike}
+            aria-label={isLiked ? 'Remove track from favorites' : 'Favorite track'}
+            aria-pressed={isLiked}
+            className={[
+              'transition-colors hover:text-[var(--ink)]',
+              isLiked ? 'text-[var(--ink)]' : 'text-[var(--ink-muted)]',
+            ].join(' ')}
+          >
+            <Heart className="h-3.5 w-3.5" fill={isLiked ? 'currentColor' : 'none'} aria-hidden="true" />
+          </button>
+        </div>
       </div>
 
-      <input
-        type="range"
-        min={0}
-        max={max}
-        step={0.1}
-        value={value}
-        onChange={(e) => onSeek(Number(e.target.value))}
-        disabled={!hasFiniteDuration}
-        aria-label="Audio progress"
-        className="axis-range w-full disabled:cursor-default disabled:opacity-60"
-      />
-
-      <div className="mt-1 flex items-center justify-between text-[11px] font-semibold tracking-[0.06em] text-[var(--ink-muted)]">
-        <span>{formatShortTime(currentTime)}</span>
-        <span>{hasFiniteDuration ? formatShortTime(duration) : 'LIVE LOOP'}</span>
-      </div>
-
-      <div className="mt-3 flex items-center justify-center gap-5">
-        <button
-          type="button"
-          onClick={onToggleRepeat}
-          aria-label="Toggle repeat"
-          aria-pressed={repeat}
-          className={[
-            'transition-opacity hover:opacity-100',
-            repeat ? 'text-[var(--ink)] opacity-100' : 'text-[var(--ink-muted)] opacity-60',
-          ].join(' ')}
-        >
-          <Repeat className="h-4 w-4" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          onClick={onPrev}
-          aria-label="Previous track"
-          className="text-[var(--ink)] transition-opacity hover:opacity-65"
-        >
-          <SkipBack className="h-4 w-4" fill="currentColor" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          onClick={onTogglePlay}
-          aria-label={isPlaying ? 'Pause music' : 'Play music'}
-          className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--invert-bg)] text-[var(--invert-ink)] transition-transform hover:scale-[1.03] active:scale-95"
-        >
-          {isPlaying ? (
-            <Pause className="h-4 w-4" fill="currentColor" aria-hidden="true" />
-          ) : (
-            <Play className="ml-0.5 h-4 w-4" fill="currentColor" aria-hidden="true" />
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={onNext}
-          aria-label="Next track"
-          className="text-[var(--ink)] transition-opacity hover:opacity-65"
-        >
-          <SkipForward className="h-4 w-4" fill="currentColor" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          onClick={onToggleShuffle}
-          aria-label="Toggle shuffle"
-          aria-pressed={shuffle}
-          className={[
-            'transition-opacity hover:opacity-100',
-            shuffle ? 'text-[var(--ink)] opacity-100' : 'text-[var(--ink-muted)] opacity-60',
-          ].join(' ')}
-        >
-          <Shuffle className="h-4 w-4" aria-hidden="true" />
-        </button>
-      </div>
+      {hasFiniteDuration && (
+        <input
+          type="range"
+          min={0}
+          max={duration}
+          step={0.1}
+          value={Math.min(duration, currentTime)}
+          onChange={(e) => onSeek(Number(e.target.value))}
+          aria-label="Audio progress"
+          className="axis-range mt-2.5 block w-full"
+        />
+      )}
     </div>
   );
 }
@@ -246,81 +254,6 @@ export function VinylPillWidget({
             <Heart className="h-3.5 w-3.5" fill={isLiked ? 'currentColor' : 'none'} aria-hidden="true" />
           </button>
         </div>
-      </div>
-    </div>
-  );
-}
-
-export function DotMatrixCardWidget({
-  track,
-  isPlaying,
-  currentTime,
-  duration,
-  onTogglePlay,
-  onPrev,
-  onNext,
-  onSeek,
-  onOpenDrawer,
-}: MusicPlayerProps) {
-  const hasFiniteDuration = Number.isFinite(duration) && duration > 0;
-  return (
-    <div className="w-[216px] rounded-2xl border-[1.5px] border-[var(--ink)] bg-[var(--surface-elevated)] p-3 shadow-[var(--pill-shadow)]">
-      <button
-        type="button"
-        onClick={onOpenDrawer}
-        aria-label="Open audio library"
-        className="dot-grille mb-3 block h-28 w-full rounded-xl border-[1.5px] border-[var(--ink)] bg-[var(--bg)] transition-opacity hover:opacity-85"
-      />
-      <div className="truncate text-xs font-semibold tracking-[0.04em] text-[var(--ink)]">
-        {track.title}
-      </div>
-      <div className="truncate text-[10px] tracking-[0.08em] text-[var(--ink-muted)]">
-        {track.artist}
-      </div>
-      <input
-        type="range"
-        min={0}
-        max={hasFiniteDuration ? duration : 100}
-        step={0.1}
-        value={hasFiniteDuration ? Math.min(duration, currentTime) : isPlaying ? 35 : 0}
-        onChange={(e) => onSeek(Number(e.target.value))}
-        disabled={!hasFiniteDuration}
-        aria-label="Card track progress"
-        className="axis-range mt-2.5 w-full disabled:opacity-55"
-      />
-      <div className="mt-1 flex justify-between text-[10px] font-semibold text-[var(--ink-muted)]">
-        <span>{formatShortTime(currentTime)}</span>
-        <span>{hasFiniteDuration ? formatShortTime(duration) : 'LOOP'}</span>
-      </div>
-      <div className="mt-2.5 flex items-center justify-center gap-4">
-        <button
-          type="button"
-          onClick={onPrev}
-          aria-label="Previous track"
-          className="text-[var(--ink)] hover:opacity-70"
-        >
-          <SkipBack className="h-3.5 w-3.5" fill="currentColor" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          onClick={onTogglePlay}
-          aria-label={isPlaying ? 'Pause music' : 'Play music'}
-          className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--invert-bg)] text-[var(--invert-ink)]"
-        >
-          {isPlaying ? (
-            <Pause className="h-3.5 w-3.5" fill="currentColor" aria-hidden="true" />
-          ) : (
-            <Play className="ml-0.5 h-3.5 w-3.5" fill="currentColor" aria-hidden="true" />
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={onNext}
-          aria-label="Next track"
-          className="text-[var(--ink)] hover:opacity-70"
-        >
-          <SkipForward className="h-3.5 w-3.5" fill="currentColor" aria-hidden="true" />
-        </button>
       </div>
     </div>
   );
