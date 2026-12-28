@@ -68,7 +68,7 @@ export function KanbanView({
   return (
     <>
       <main
-        className={`mx-auto flex ${isFullscreen ? 'min-h-screen' : 'min-h-[calc(100vh-61px)]'} w-full max-w-6xl flex-col px-4 py-6 transition-transform duration-150 ease-out motion-reduce:transition-none sm:px-6 sm:py-8 ${navRevealed ? 'translate-y-[104px] sm:translate-y-[61px]' : 'translate-y-0'}`}
+        className={`mx-auto flex ${isFullscreen ? 'min-h-screen' : 'flex-1'} w-full max-w-6xl flex-col px-4 py-6 transition-transform duration-150 ease-out motion-reduce:transition-none sm:px-6 sm:py-8 ${navRevealed ? 'translate-y-[104px] sm:translate-y-[61px]' : 'translate-y-0'}`}
       >
         <div className="mb-6 flex flex-col justify-between gap-4 border-b border-[var(--line)] pb-5 sm:flex-row sm:items-end">
           <div>

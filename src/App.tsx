@@ -114,7 +114,17 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', state.settings.theme);
-  }, [state.settings.theme]);
+    document.documentElement.setAttribute('data-map-style', state.settings.mapStyle);
+    const img = new Image();
+    img.src =
+      state.settings.mapStyle === 'color'
+        ? state.settings.theme === 'dark'
+          ? '/maps/fuji-color-dark.webp'
+          : '/maps/fuji-color-light.webp'
+        : state.settings.theme === 'dark'
+          ? '/maps/fuji-dark.png'
+          : '/maps/fuji-light.png';
+  }, [state.settings.theme, state.settings.mapStyle]);
 
   useEffect(() => {
     const onFullscreenChange = () => {
@@ -136,9 +146,42 @@ export default function App() {
     }
   }, []);
 
+  const latestStateRef = useRef(state);
+  latestStateRef.current = state;
+  const pausedOrIdleRemainingMs =
+    state.timer.status === 'running' ? null : state.timer.remainingMs;
+
+  // skip per-tick writes while running and debounce rapid slider drags
   useEffect(() => {
-    savePersistedState(state);
-  }, [state]);
+    const id = window.setTimeout(() => {
+      savePersistedState(latestStateRef.current);
+    }, 150);
+    return () => window.clearTimeout(id);
+  }, [
+    state.settings,
+    state.intention,
+    state.ascent,
+    state.kanban,
+    state.timer.phase,
+    state.timer.status,
+    state.timer.durationMs,
+    state.timer.endsAt,
+    state.timer.completedFocusInCycle,
+    pausedOrIdleRemainingMs,
+  ]);
+
+  useEffect(() => {
+    const flush = () => savePersistedState(latestStateRef.current);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('beforeunload', flush);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('beforeunload', flush);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -176,6 +219,20 @@ export default function App() {
     };
   }, []);
 
+  const effectiveMasterVolume = state.settings.isMuted ? 0 : state.settings.masterVolume;
+  const effectiveMusicVolume = effectiveMasterVolume * state.settings.musicVolume;
+  const effectiveMusicVolumeRef = useRef(effectiveMusicVolume);
+  effectiveMusicVolumeRef.current = effectiveMusicVolume;
+
+  useEffect(() => {
+    ambientRef.current?.setMasterVolume(effectiveMasterVolume);
+    ambientRef.current?.setLoopVolume(state.settings.musicVolume * 0.65);
+    if (htmlAudioRef.current) {
+      htmlAudioRef.current.volume = effectiveMusicVolume;
+    }
+    youtubeRef.current?.setVolume(effectiveMusicVolume);
+  }, [effectiveMasterVolume, effectiveMusicVolume, state.settings.musicVolume]);
+
   useEffect(() => {
     if (!htmlAudioRef.current) return;
     htmlAudioRef.current.loop = repeat;
@@ -212,6 +269,12 @@ export default function App() {
         if (result.completed) {
           return handlePhaseCompleted(prev);
         }
+        if (
+          Math.ceil(result.state.remainingMs / 1000) ===
+          Math.ceil(prev.timer.remainingMs / 1000)
+        ) {
+          return prev;
+        }
         return { ...prev, timer: result.state };
       });
     }, 250);
@@ -223,8 +286,12 @@ export default function App() {
     const id = window.setInterval(() => {
       const timing = youtubeRef.current?.getTiming();
       if (timing) {
-        setTrackTime(timing.current);
-        setTrackDuration(timing.duration);
+        setTrackTime((prev) =>
+          Math.floor(prev) === Math.floor(timing.current) ? prev : timing.current,
+        );
+        setTrackDuration((prev) =>
+          Math.floor(prev) === Math.floor(timing.duration) ? prev : timing.duration,
+        );
       }
     }, 500);
     return () => window.clearInterval(id);
@@ -379,6 +446,43 @@ export default function App() {
     [youtubeActive],
   );
 
+  const handleMasterVolumeChange = useCallback((value: number) => {
+    const clamped = Math.min(1, Math.max(0, value));
+    setState((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        masterVolume: clamped,
+        isMuted: clamped === 0 ? true : false,
+      },
+    }));
+  }, []);
+
+  const handleMusicVolumeChange = useCallback((value: number) => {
+    const clamped = Math.min(1, Math.max(0, value));
+    setState((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        musicVolume: clamped,
+      },
+    }));
+  }, []);
+
+  const handleToggleMute = useCallback(() => {
+    setState((prev) => {
+      const nextMuted = !prev.settings.isMuted;
+      return {
+        ...prev,
+        settings: {
+          ...prev.settings,
+          isMuted: nextMuted,
+          masterVolume: !nextMuted && prev.settings.masterVolume === 0 ? 0.8 : prev.settings.masterVolume,
+        },
+      };
+    });
+  }, []);
+
   const handleAmbientChange = useCallback((channel: AmbientChannel, value: number) => {
     ambientRef.current?.setChannelVolume(channel, value);
     setState((prev) => ({
@@ -453,6 +557,9 @@ export default function App() {
           parsed.value.startSeconds,
           parsed.value.playlistId,
           {
+            onReady: () => {
+              youtubeRef.current?.setVolume(effectiveMusicVolumeRef.current);
+            },
             onPlayingChange: setIsMusicPlaying,
             onError: (msg) => setYoutubeError(msg),
           },
@@ -599,6 +706,8 @@ export default function App() {
         setView('ascent');
       } else if (event.key === '3') {
         setView('board');
+      } else if (event.key.toLowerCase() === 'm') {
+        handleToggleMute();
       } else if (event.key.toLowerCase() === 't') {
         setState((prev) => ({
           ...prev,
@@ -611,7 +720,35 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleToggleTimer]);
+  }, [handleToggleMute, handleToggleTimer]);
+
+  const handleOpenAudio = useCallback(() => setAudioOpen(true), []);
+  const handleCloseAudio = useCallback(() => setAudioOpen(false), []);
+  const handleOpenSettings = useCallback(() => setSettingsOpen(true), []);
+  const handleToggleFullscreenClick = useCallback(() => {
+    void handleToggleFullscreen();
+  }, [handleToggleFullscreen]);
+  const handleOpenPiPClick = useCallback(() => {
+    void handleOpenPiP();
+  }, [handleOpenPiP]);
+  const handleSelectTrack = useCallback(
+    (id: string) => {
+      void playSelectedTrack(id);
+    },
+    [playSelectedTrack],
+  );
+  const handleUploadAudio = useCallback(
+    (file: File) => {
+      void handleUploadFile(file);
+    },
+    [handleUploadFile],
+  );
+  const handleDeleteTrack = useCallback(
+    (id: string) => {
+      void handleDeleteLocalTrack(id);
+    },
+    [handleDeleteLocalTrack],
+  );
 
   const anyAmbientActive = Object.values(state.settings.ambientVolumes).some((v) => v > 0);
   const fullscreenNavVisible = isFullscreen && isFullscreenNavOpen;
@@ -640,19 +777,29 @@ export default function App() {
   };
 
   return (
-    <div className="relative min-h-screen bg-[var(--bg)] text-[var(--ink)]">
+    <div
+      className={`relative flex flex-col bg-[var(--bg)] text-[var(--ink)] ${
+        view === 'ascent' && !isFullscreen ? 'h-screen overflow-hidden' : 'min-h-screen'
+      }`}
+    >
       <TopBar
         view={view}
         isAudioPlaying={isMusicPlaying || anyAmbientActive}
+        masterVolume={state.settings.masterVolume}
+        musicVolume={state.settings.musicVolume}
+        isMuted={state.settings.isMuted}
         isFullscreen={isFullscreen}
         isRevealed={isFullscreenNavOpen}
         onRevealChange={setIsFullscreenNavOpen}
         openTasksCount={openTasksCount}
         onViewChange={setView}
-        onToggleFullscreen={() => void handleToggleFullscreen()}
-        onOpenAudio={() => setAudioOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onOpenPiP={() => void handleOpenPiP()}
+        onMasterVolumeChange={handleMasterVolumeChange}
+        onMusicVolumeChange={handleMusicVolumeChange}
+        onToggleMute={handleToggleMute}
+        onToggleFullscreen={handleToggleFullscreenClick}
+        onOpenAudio={handleOpenAudio}
+        onOpenSettings={handleOpenSettings}
+        onOpenPiP={handleOpenPiPClick}
       />
 
       {view === 'lock-in' && (
@@ -680,6 +827,7 @@ export default function App() {
       {view === 'ascent' && (
         <AscentMapView
           theme={state.settings.theme}
+          mapStyle={state.settings.mapStyle}
           phase={state.timer.phase}
           status={state.timer.status}
           isFullscreen={isFullscreen}
@@ -711,17 +859,23 @@ export default function App() {
         tracks={allTracks}
         activeTrackId={activeTrackId}
         ambientVolumes={state.settings.ambientVolumes}
+        masterVolume={state.settings.masterVolume}
+        musicVolume={state.settings.musicVolume}
+        isMuted={state.settings.isMuted}
         uploadError={uploadError}
         youtubeUrl={state.settings.lastYouTubeUrl}
         youtubeNotice={youtubeNotice}
         youtubeError={youtubeError}
         youtubeActive={youtubeActive}
         youtubeContainerRef={youtubeContainerRef}
-        onClose={() => setAudioOpen(false)}
+        onClose={handleCloseAudio}
+        onMasterVolumeChange={handleMasterVolumeChange}
+        onMusicVolumeChange={handleMusicVolumeChange}
+        onToggleMute={handleToggleMute}
         onAmbientChange={handleAmbientChange}
-        onSelectTrack={(id) => void playSelectedTrack(id)}
-        onUploadFile={(file) => void handleUploadFile(file)}
-        onDeleteLocalTrack={(id) => void handleDeleteLocalTrack(id)}
+        onSelectTrack={handleSelectTrack}
+        onUploadFile={handleUploadAudio}
+        onDeleteLocalTrack={handleDeleteTrack}
         onLoadYouTube={handleLoadYouTube}
         onClearYouTube={handleClearYouTube}
       />
