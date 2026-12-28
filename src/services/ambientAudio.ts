@@ -55,6 +55,8 @@ function createNoiseBuffer(ctx: AudioContext, seconds: number, mode: 'white' | '
 
 export class AmbientAudioEngine {
   private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private masterVolume = 0.8;
   private channels = new Map<AmbientChannel, AmbientNodes>();
   private loopTimer: number | null = null;
   private activeLoopId: string | null = null;
@@ -69,6 +71,9 @@ export class AmbientAudioEngine {
     if (!AudioCtx) return null;
     if (!this.ctx) {
       this.ctx = new AudioCtx();
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = this.masterVolume;
+      this.masterGain.connect(this.ctx.destination);
     }
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {});
@@ -76,10 +81,21 @@ export class AmbientAudioEngine {
     return this.ctx;
   }
 
+  private getOutputNode(ctx: AudioContext): AudioNode {
+    return this.masterGain ?? ctx.destination;
+  }
+
+  setMasterVolume(volume: number): void {
+    this.masterVolume = Math.min(1, Math.max(0, volume));
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(this.masterVolume, this.ctx.currentTime, 0.04);
+    }
+  }
+
   private buildChannel(ctx: AudioContext, channel: AmbientChannel): AmbientNodes {
     const gain = ctx.createGain();
     gain.gain.value = 0;
-    gain.connect(ctx.destination);
+    gain.connect(this.getOutputNode(ctx));
 
     if (channel === 'rain') {
       const src = ctx.createBufferSource();
@@ -174,7 +190,7 @@ export class AmbientAudioEngine {
 
     const gain = ctx.createGain();
     gain.gain.value = this.loopVolume;
-    gain.connect(ctx.destination);
+    gain.connect(this.getOutputNode(ctx));
     this.loopGain = gain;
     this.activeLoopId = trackId;
     this.loopStep = 0;
@@ -296,7 +312,7 @@ export class AmbientAudioEngine {
       gain.gain.exponentialRampToValueAtTime(0.14, start + 0.03);
       gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.9);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getOutputNode(ctx));
       osc.start(start);
       osc.stop(start + 0.95);
     });
@@ -313,6 +329,14 @@ export class AmbientAudioEngine {
       }
     }
     this.channels.clear();
+    if (this.masterGain) {
+      try {
+        this.masterGain.disconnect();
+      } catch {
+        // ignore double dispose
+      }
+      this.masterGain = null;
+    }
     if (this.ctx) {
       void this.ctx.close().catch(() => {});
       this.ctx = null;

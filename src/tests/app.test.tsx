@@ -7,6 +7,7 @@ describe('AXIS app integration', () => {
   beforeEach(() => {
     window.localStorage.clear();
     document.documentElement.setAttribute('data-theme', 'light');
+    document.documentElement.setAttribute('data-map-style', 'color');
   });
 
   it('boots in Light Mode Lock-In View and switches to Dark Mode via General Settings', async () => {
@@ -27,6 +28,12 @@ describe('AXIS app integration', () => {
 
     await user.click(screen.getByRole('button', { name: /ascent/i }));
     const img = document.querySelector('image');
+    expect(img?.getAttribute('href')).toBe('/maps/fuji-color-dark.webp');
+
+    await user.click(screen.getByRole('button', { name: /open settings/i }));
+    await user.click(screen.getByRole('button', { name: /monochrome/i }));
+    expect(document.documentElement.getAttribute('data-map-style')).toBe('monochrome');
+    await user.click(screen.getByRole('button', { name: /^done$/i }));
     expect(img?.getAttribute('href')).toBe('/maps/fuji-dark.png');
   });
 
@@ -183,6 +190,87 @@ describe('AXIS app integration', () => {
         delete (document as { fullscreenElement?: Element | null }).fullscreenElement;
       }
     }
+  });
+
+  it('reframes the Ascent map viewBox and fills remaining viewport height when not fullscreen', async () => {
+    const user = userEvent.setup();
+    const originalDescriptor = Object.getOwnPropertyDescriptor(document, 'fullscreenElement');
+    let fullscreenEl: Element | null = null;
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      get: () => fullscreenEl,
+    });
+
+    try {
+      render(<App />);
+      const lockInMain = document.querySelector('main');
+      expect(lockInMain?.className).toContain('flex-1');
+      expect(lockInMain?.className).not.toContain('100vh-61px');
+
+      await user.click(screen.getByRole('button', { name: /ascent/i }));
+
+      const mapSvg = screen.getByRole('img', { name: /mount fuji ascent route map/i });
+      const main = document.querySelector('main');
+      expect(mapSvg.getAttribute('viewBox')).toBe('0 78 1344 678');
+      expect(mapSvg.getAttribute('preserveAspectRatio')).toBe('xMidYMid slice');
+      expect(document.querySelectorAll('main svg filter')).toHaveLength(0);
+      expect(main?.className).toContain('flex-1');
+      expect(main?.className).toContain('min-h-0');
+
+      fullscreenEl = document.documentElement;
+      act(() => {
+        document.dispatchEvent(new Event('fullscreenchange'));
+      });
+      expect(mapSvg.getAttribute('viewBox')).toBe('0 0 1344 756');
+      expect(main?.className).toContain('h-screen');
+
+      fullscreenEl = null;
+      act(() => {
+        document.dispatchEvent(new Event('fullscreenchange'));
+      });
+      expect(mapSvg.getAttribute('viewBox')).toBe('0 78 1344 678');
+
+      await user.click(screen.getByRole('button', { name: /board/i }));
+      const boardMain = document.querySelector('main');
+      expect(boardMain?.className).toContain('flex-1');
+      expect(boardMain?.className).not.toContain('100vh-61px');
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(document, 'fullscreenElement', originalDescriptor);
+      } else {
+        delete (document as { fullscreenElement?: Element | null }).fullscreenElement;
+      }
+    }
+  });
+
+  it('controls central master and music volume from the TopBar popover, Audio Drawer, and M shortcut', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: /volume controls/i }));
+    const masterSlider = screen.getByLabelText('Master volume') as HTMLInputElement;
+    const musicSlider = screen.getByLabelText('Music and stream volume') as HTMLInputElement;
+    expect(masterSlider.value).toBe('0.8');
+    expect(musicSlider.value).toBe('0.7');
+
+    fireEvent.change(masterSlider, { target: { value: '0.4' } });
+    fireEvent.change(musicSlider, { target: { value: '0.5' } });
+    expect(masterSlider.value).toBe('0.4');
+    expect(musicSlider.value).toBe('0.5');
+
+    await user.click(screen.getByRole('button', { name: /mute all audio/i }));
+    expect(screen.getByRole('button', { name: /unmute audio/i })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'm' });
+    expect(screen.getByRole('button', { name: /mute all audio/i })).toBeInTheDocument();
+
+    // Closing popover and checking mirrored values inside Audio Drawer
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await user.click(screen.getByRole('button', { name: /open audio mixer/i }));
+    const drawerMaster = screen.getByLabelText('Drawer master volume') as HTMLInputElement;
+    const drawerMusic = screen.getByLabelText('Drawer music and stream volume') as HTMLInputElement;
+    expect(drawerMaster.value).toBe('0.4');
+    expect(drawerMusic.value).toBe('0.5');
   });
 
   it('shows a graceful notice when Document PiP is unavailable', async () => {

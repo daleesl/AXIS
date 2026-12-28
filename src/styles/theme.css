@@ -17,6 +17,7 @@
   --invert-ink: #f5f4ef;
   --pill-shadow: 0 8px 24px rgba(13, 13, 13, 0.08);
   --map-scrim: linear-gradient(125deg, rgba(236, 235, 230, 0.82) 0%, rgba(236, 235, 230, 0.36) 44%, rgba(236, 235, 230, 0) 70%);
+  --map-phase-accent: var(--ink-muted);
   --trail-color: #c26506;
   --trail-glow-outer: #d97706;
   --trail-core: #fef3c7;
@@ -42,6 +43,7 @@
   --invert-ink: #0b0b0b;
   --pill-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
   --map-scrim: linear-gradient(125deg, rgba(11, 11, 11, 0.78) 0%, rgba(11, 11, 11, 0.34) 44%, rgba(11, 11, 11, 0) 70%);
+  --map-phase-accent: var(--ink-muted);
   --trail-color: #fcd34d;
   --trail-glow-outer: #f59e0b;
   --trail-core: #fffbeb;
@@ -49,6 +51,18 @@
   --trail-guide: rgba(244, 244, 240, 0.2);
   --trail-halo: rgba(11, 11, 11, 0.88);
   color-scheme: dark;
+}
+
+[data-theme='light'][data-map-style='color'] {
+  --map-scrim: linear-gradient(125deg, rgba(232, 240, 245, 0.78) 0%, rgba(232, 240, 245, 0.32) 44%, rgba(232, 240, 245, 0) 70%);
+  --map-phase-accent: #b45309;
+  --trail-halo: rgba(235, 241, 244, 0.9);
+}
+
+[data-theme='dark'][data-map-style='color'] {
+  --map-scrim: linear-gradient(125deg, rgba(16, 25, 48, 0.74) 0%, rgba(16, 25, 48, 0.3) 44%, rgba(16, 25, 48, 0) 70%);
+  --map-phase-accent: #f5c056;
+  --trail-halo: rgba(16, 24, 42, 0.88);
 }
 
 *,

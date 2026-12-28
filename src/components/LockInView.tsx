@@ -79,7 +79,7 @@ export function LockInView({
   return (
     <>
       <main
-        className={`axis-grid-bg flex ${isFullscreen ? 'min-h-screen' : 'min-h-[calc(100vh-61px)]'} flex-col justify-center bg-[var(--bg)]`}
+        className={`axis-grid-bg flex ${isFullscreen ? 'min-h-screen' : 'flex-1'} flex-col justify-center bg-[var(--bg)]`}
       >
         <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col items-center justify-center px-4 py-8 sm:px-6 sm:py-10">
           <div className="mb-6 flex flex-wrap items-center justify-center gap-1.5">

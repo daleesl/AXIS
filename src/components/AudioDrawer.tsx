@@ -1,5 +1,5 @@
-import { useRef, useState, type FormEvent, type RefObject } from 'react';
-import { CloudRain, Disc, Trash2, Upload, Volume2, Wind, X, Youtube } from 'lucide-react';
+import { memo, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { CloudDrizzle, Disc, Music, Trash2, Upload, Volume2, VolumeX, Wind, X, Youtube } from 'lucide-react';
 import type { AmbientChannel, TrackItem } from '../types';
 
 interface AudioDrawerProps {
@@ -7,6 +7,9 @@ interface AudioDrawerProps {
   tracks: TrackItem[];
   activeTrackId: string;
   ambientVolumes: Record<AmbientChannel, number>;
+  masterVolume: number;
+  musicVolume: number;
+  isMuted: boolean;
   uploadError: string | null;
   youtubeUrl: string;
   youtubeNotice: string | null;
@@ -14,6 +17,9 @@ interface AudioDrawerProps {
   youtubeActive: boolean;
   youtubeContainerRef: RefObject<HTMLDivElement | null>;
   onClose: () => void;
+  onMasterVolumeChange: (value: number) => void;
+  onMusicVolumeChange: (value: number) => void;
+  onToggleMute: () => void;
   onAmbientChange: (channel: AmbientChannel, value: number) => void;
   onSelectTrack: (trackId: string) => void;
   onUploadFile: (file: File) => void;
@@ -22,18 +28,21 @@ interface AudioDrawerProps {
   onClearYouTube: () => void;
 }
 
-const AMBIENT_META: Array<{ id: AmbientChannel; label: string; icon: typeof CloudRain }> = [
-  { id: 'rain', label: 'RAIN', icon: CloudRain },
+const AMBIENT_META: Array<{ id: AmbientChannel; label: string; icon: typeof CloudDrizzle }> = [
+  { id: 'rain', label: 'RAIN', icon: CloudDrizzle },
   { id: 'wind', label: 'MOUNTAIN WIND', icon: Wind },
   { id: 'vinyl', label: 'VINYL CRACKLE', icon: Disc },
   { id: 'brownNoise', label: 'BROWN NOISE', icon: Volume2 },
 ];
 
-export function AudioDrawer({
+export const AudioDrawer = memo(function AudioDrawer({
   open,
   tracks,
   activeTrackId,
   ambientVolumes,
+  masterVolume,
+  musicVolume,
+  isMuted,
   uploadError,
   youtubeUrl,
   youtubeNotice,
@@ -41,6 +50,9 @@ export function AudioDrawer({
   youtubeActive,
   youtubeContainerRef,
   onClose,
+  onMasterVolumeChange,
+  onMusicVolumeChange,
+  onToggleMute,
   onAmbientChange,
   onSelectTrack,
   onUploadFile,
@@ -93,6 +105,77 @@ export function AudioDrawer({
         </div>
 
         <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">
+          <section>
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-[11px] font-semibold tracking-[0.16em] text-[var(--ink-muted)]">
+                MASTER &amp; MUSIC
+              </h3>
+              <button
+                type="button"
+                onClick={onToggleMute}
+                aria-label={isMuted ? 'Unmute audio in drawer' : 'Mute audio in drawer'}
+                className={[
+                  'inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold tracking-[0.12em] transition-colors',
+                  isMuted
+                    ? 'border-[var(--invert-bg)] bg-[var(--invert-bg)] text-[var(--invert-ink)]'
+                    : 'border-[var(--line)] text-[var(--ink)] hover:border-[var(--ink)]',
+                ].join(' ')}
+              >
+                {isMuted ? (
+                  <VolumeX className="h-3 w-3" aria-hidden="true" />
+                ) : (
+                  <Volume2 className="h-3 w-3" aria-hidden="true" />
+                )}
+                <span>{isMuted ? 'UNMUTE' : 'MUTE'}</span>
+              </button>
+            </div>
+            <div className="space-y-3.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4">
+              <div>
+                <div className="mb-1.5 flex items-center justify-between text-[11px]">
+                  <span className="flex items-center gap-2 font-medium tracking-[0.1em] text-[var(--ink)]">
+                    <Volume2 className="h-3.5 w-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+                    MASTER OUTPUT
+                  </span>
+                  <span className="font-dot text-sm text-[var(--ink)]">
+                    {isMuted ? 'MUTE' : `${Math.round(masterVolume * 100)}%`}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={isMuted ? 0 : masterVolume}
+                  onChange={(e) => onMasterVolumeChange(Number(e.target.value))}
+                  aria-label="Drawer master volume"
+                  className="axis-range w-full"
+                />
+              </div>
+
+              <div>
+                <div className="mb-1.5 flex items-center justify-between text-[11px]">
+                  <span className="flex items-center gap-2 font-medium tracking-[0.1em] text-[var(--ink)]">
+                    <Music className="h-3.5 w-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+                    MUSIC / STREAM
+                  </span>
+                  <span className="font-dot text-sm text-[var(--ink)]">
+                    {Math.round(musicVolume * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={musicVolume}
+                  onChange={(e) => onMusicVolumeChange(Number(e.target.value))}
+                  aria-label="Drawer music and stream volume"
+                  className="axis-range w-full"
+                />
+              </div>
+            </div>
+          </section>
+
           <section>
             <h3 className="mb-3 text-[11px] font-semibold tracking-[0.16em] text-[var(--ink-muted)]">
               AMBIENT MIXER
@@ -276,4 +359,4 @@ export function AudioDrawer({
       </aside>
     </div>
   );
-}
+});

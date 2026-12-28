@@ -32,13 +32,19 @@ export const DEFAULT_AMBIENT_VOLUMES: Record<AmbientChannel, number> = {
   vinyl: 0,
   brownNoise: 0,
 };
+export const DEFAULT_MASTER_VOLUME = 0.8;
+export const DEFAULT_MUSIC_VOLUME = 0.7;
 
 export function createDefaultPersistedState(): PersistedState {
   const settings: AppSettings = {
     theme: 'light',
+    mapStyle: 'color',
     autoRevealOnBreak: true,
     timer: { ...DEFAULT_TIMER_SETTINGS },
     ambientVolumes: { ...DEFAULT_AMBIENT_VOLUMES },
+    masterVolume: DEFAULT_MASTER_VOLUME,
+    musicVolume: DEFAULT_MUSIC_VOLUME,
+    isMuted: false,
     lastYouTubeUrl: '',
   };
   return {
@@ -131,6 +137,7 @@ export function loadPersistedState(): PersistedState {
 
     const settings: AppSettings = {
       theme: rawSettings.theme === 'dark' ? 'dark' : 'light',
+      mapStyle: rawSettings.mapStyle === 'monochrome' ? 'monochrome' : 'color',
       autoRevealOnBreak:
         typeof rawSettings.autoRevealOnBreak === 'boolean' ? rawSettings.autoRevealOnBreak : true,
       timer: timerSettings,
@@ -140,6 +147,9 @@ export function loadPersistedState(): PersistedState {
         vinyl: clampUnit(rawAmbient.vinyl, 0),
         brownNoise: clampUnit(rawAmbient.brownNoise, 0),
       },
+      masterVolume: clampUnit(rawSettings.masterVolume, DEFAULT_MASTER_VOLUME),
+      musicVolume: clampUnit(rawSettings.musicVolume, DEFAULT_MUSIC_VOLUME),
+      isMuted: typeof rawSettings.isMuted === 'boolean' ? rawSettings.isMuted : false,
       lastYouTubeUrl: typeof rawSettings.lastYouTubeUrl === 'string' ? rawSettings.lastYouTubeUrl : '',
     };
 
