@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Moon, Sun, X } from 'lucide-react';
+import { Contrast, Moon, Palette, Sun, X } from 'lucide-react';
 import type { AppSettings } from '../types';
 
 interface SettingsModalProps {
@@ -95,6 +95,42 @@ export function SettingsModal({
               >
                 <Moon className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>DARK</span>
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-2 text-[11px] font-semibold tracking-[0.14em] text-[var(--ink-muted)]">
+              MAP STYLE
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                aria-pressed={settings.mapStyle === 'color'}
+                onClick={() => onUpdateSettings({ ...settings, mapStyle: 'color' })}
+                className={[
+                  'inline-flex h-10 items-center justify-center gap-2 rounded-lg border text-[11px] font-semibold tracking-[0.14em] transition-colors',
+                  settings.mapStyle === 'color'
+                    ? 'border-[var(--invert-bg)] bg-[var(--invert-bg)] text-[var(--invert-ink)]'
+                    : 'border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--line-strong)]',
+                ].join(' ')}
+              >
+                <Palette className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>ALPINE COLOR</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={settings.mapStyle === 'monochrome'}
+                onClick={() => onUpdateSettings({ ...settings, mapStyle: 'monochrome' })}
+                className={[
+                  'inline-flex h-10 items-center justify-center gap-2 rounded-lg border text-[11px] font-semibold tracking-[0.14em] transition-colors',
+                  settings.mapStyle === 'monochrome'
+                    ? 'border-[var(--invert-bg)] bg-[var(--invert-bg)] text-[var(--invert-ink)]'
+                    : 'border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--line-strong)]',
+                ].join(' ')}
+              >
+                <Contrast className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>MONOCHROME</span>
               </button>
             </div>
           </div>

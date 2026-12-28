@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   FUJI_STATIONS,
+  FUJI_TRAIL_SVG_PATH,
+  FUJI_TRAIL_WAYPOINTS,
   computeAscentSnapshot,
   createInitialAscentState,
   recordCompletedFocus,
@@ -80,5 +82,17 @@ describe('ascent domain', () => {
       totalSummits: 3,
       totalFocusSessions: 12,
     });
+  });
+
+  it('builds a smooth trail path anchored on every station waypoint', () => {
+    expect(FUJI_TRAIL_SVG_PATH.startsWith('M 301 382')).toBe(true);
+    expect(FUJI_TRAIL_SVG_PATH.endsWith('1078 152')).toBe(true);
+
+    for (const station of FUJI_STATIONS) {
+      const onTrail = FUJI_TRAIL_WAYPOINTS.some(
+        ([x, y]) => x === station.x && y === station.y,
+      );
+      expect(onTrail).toBe(true);
+    }
   });
 });

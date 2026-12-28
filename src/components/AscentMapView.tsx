@@ -8,9 +8,15 @@ import {
   RotateCcw,
   SkipForward,
 } from 'lucide-react';
-import { FUJI_MAP_VIEWBOX, FUJI_STATIONS, FUJI_TRAIL_SVG_PATH } from '../domain/ascent';
+import {
+  FUJI_MAP_VIEWBOX,
+  FUJI_STATIONS,
+  FUJI_TRAIL_SVG_PATH,
+  FUJI_WINDOWED_VIEWBOX,
+} from '../domain/ascent';
 import type {
   AscentSnapshot,
+  MapStyle,
   ThemeMode,
   TimerPhase,
   TimerStatus,
@@ -19,6 +25,7 @@ import { VinylPillWidget, type MusicPlayerProps } from './MusicControls';
 
 interface AscentMapViewProps {
   theme: ThemeMode;
+  mapStyle: MapStyle;
   phase: TimerPhase;
   status: TimerStatus;
   isFullscreen: boolean;
@@ -36,8 +43,68 @@ const DEFAULT_ZOOM = 1;
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 1.8;
 
+interface TrailMetrics {
+  path: string;
+  length: number;
+  stationLengths: number[];
+}
+
+let cachedTrailMetrics: TrailMetrics | null = null;
+
+// measure once and cache so timer ticks do a single getPointAtLength lookup
+function measureTrailMetrics(pathEl: SVGPathElement): TrailMetrics | null {
+  if (cachedTrailMetrics && cachedTrailMetrics.path === FUJI_TRAIL_SVG_PATH) {
+    return cachedTrailMetrics;
+  }
+  const length = pathEl.getTotalLength();
+  if (length <= 0) return null;
+
+  const coarseSamples = 240;
+  const interiorCount = FUJI_STATIONS.length - 2;
+  const bestLengths = new Array<number>(interiorCount).fill(0);
+  const bestDists = new Array<number>(interiorCount).fill(Infinity);
+
+  for (let s = 0; s <= coarseSamples; s += 1) {
+    const l = (length * s) / coarseSamples;
+    const pt = pathEl.getPointAtLength(l);
+    for (let i = 0; i < interiorCount; i += 1) {
+      const station = FUJI_STATIONS[i + 1];
+      const d = Math.hypot(pt.x - station.x, pt.y - station.y);
+      if (d < bestDists[i]) {
+        bestDists[i] = d;
+        bestLengths[i] = l;
+      }
+    }
+  }
+
+  const halfStep = length / coarseSamples;
+  const refineSteps = 16;
+  for (let i = 0; i < interiorCount; i += 1) {
+    const station = FUJI_STATIONS[i + 1];
+    const startL = Math.max(0, bestLengths[i] - halfStep);
+    const endL = Math.min(length, bestLengths[i] + halfStep);
+    for (let s = 0; s <= refineSteps; s += 1) {
+      const l = startL + ((endL - startL) * s) / refineSteps;
+      const pt = pathEl.getPointAtLength(l);
+      const d = Math.hypot(pt.x - station.x, pt.y - station.y);
+      if (d < bestDists[i]) {
+        bestDists[i] = d;
+        bestLengths[i] = l;
+      }
+    }
+  }
+
+  cachedTrailMetrics = {
+    path: FUJI_TRAIL_SVG_PATH,
+    length,
+    stationLengths: [0, ...bestLengths, length],
+  };
+  return cachedTrailMetrics;
+}
+
 export function AscentMapView({
   theme,
+  mapStyle,
   phase,
   status,
   isFullscreen,
@@ -52,39 +119,21 @@ export function AscentMapView({
 }: AscentMapViewProps) {
   const trailRef = useRef<SVGPathElement | null>(null);
   const [zoom, setZoom] = useState(DEFAULT_ZOOM);
-  const [trailLength, setTrailLength] = useState(1800);
+  const [trailLength, setTrailLength] = useState(() => cachedTrailMetrics?.length ?? 1800);
   const [activeArcLength, setActiveArcLength] = useState(0);
   const [markerPoint, setMarkerPoint] = useState({
     x: FUJI_STATIONS[0].x,
     y: FUJI_STATIONS[0].y,
   });
 
-  // measure exact station arc-lengths along the svg path so progress & radiant orb land dead-center on stations
   useEffect(() => {
     const pathEl = trailRef.current;
     if (!pathEl || typeof pathEl.getTotalLength !== 'function') return;
     try {
-      const length = pathEl.getTotalLength();
-      if (length <= 0) return;
-      setTrailLength(length);
-
-      const samples = 600;
-      const stationLengths = FUJI_STATIONS.map((station, idx) => {
-        if (idx === 0) return 0;
-        if (idx === FUJI_STATIONS.length - 1) return length;
-        let bestLen = 0;
-        let bestDist = Infinity;
-        for (let s = 0; s <= samples; s += 1) {
-          const l = (length * s) / samples;
-          const pt = pathEl.getPointAtLength(l);
-          const d = Math.hypot(pt.x - station.x, pt.y - station.y);
-          if (d < bestDist) {
-            bestDist = d;
-            bestLen = l;
-          }
-        }
-        return bestLen;
-      });
+      const metrics = measureTrailMetrics(pathEl);
+      if (!metrics) return;
+      const { length, stationLengths } = metrics;
+      setTrailLength((prev) => (prev === length ? prev : length));
 
       const clamped = Math.min(1, Math.max(0, ascent.progress));
       let arcLen = stationLengths[stationLengths.length - 1];
@@ -112,115 +161,34 @@ export function AscentMapView({
   const canResetTrail = ascent.progress > 0 || phase !== 'focus' || status !== 'idle';
   const phaseLabel =
     phase === 'focus' ? 'LOCKED IN' : phase === 'shortBreak' ? 'BREAK' : 'LONG BREAK';
-  const mapSrc = theme === 'dark' ? '/maps/fuji-dark.png' : '/maps/fuji-light.png';
+  const mapSrc =
+    mapStyle === 'color'
+      ? theme === 'dark'
+        ? '/maps/fuji-color-dark.webp'
+        : '/maps/fuji-color-light.webp'
+      : theme === 'dark'
+        ? '/maps/fuji-dark.png'
+        : '/maps/fuji-light.png';
+  const mapViewBox = isFullscreen
+    ? `0 0 ${FUJI_MAP_VIEWBOX.width} ${FUJI_MAP_VIEWBOX.height}`
+    : `${FUJI_WINDOWED_VIEWBOX.x} ${FUJI_WINDOWED_VIEWBOX.y} ${FUJI_WINDOWED_VIEWBOX.width} ${FUJI_WINDOWED_VIEWBOX.height}`;
 
   return (
     <main
-      className={`relative ${isFullscreen ? 'h-screen' : 'h-[calc(100vh-61px)]'} w-full overflow-hidden bg-[var(--bg)]`}
+      className={`relative ${isFullscreen ? 'h-screen' : 'min-h-0 flex-1'} w-full overflow-hidden bg-[var(--bg)]`}
     >
       <div
         className="h-full w-full transition-transform duration-500 ease-out"
         style={{ transform: `scale(${zoom})`, transformOrigin: '58% 48%' }}
       >
         <svg
-          viewBox={`0 0 ${FUJI_MAP_VIEWBOX.width} ${FUJI_MAP_VIEWBOX.height}`}
+          viewBox={mapViewBox}
           preserveAspectRatio="xMidYMid slice"
           className="h-full w-full"
           role="img"
           aria-label="Monochrome aerial Mount Fuji ascent route map"
         >
           <defs>
-            <filter
-              id="river-halo"
-              filterUnits="userSpaceOnUse"
-              x="120"
-              y="100"
-              width="1020"
-              height="640"
-              colorInterpolationFilters="sRGB"
-            >
-              <feGaussianBlur in="SourceGraphic" stdDeviation="2.6" result="soft" />
-              <feGaussianBlur in="SourceGraphic" stdDeviation="0.9" result="tight" />
-              <feMerge>
-                <feMergeNode in="soft" />
-                <feMergeNode in="tight" />
-              </feMerge>
-            </filter>
-            <filter
-              id="river-shimmer"
-              filterUnits="userSpaceOnUse"
-              x="120"
-              y="100"
-              width="1020"
-              height="640"
-              colorInterpolationFilters="sRGB"
-            >
-              <feTurbulence
-                type="fractalNoise"
-                baseFrequency="0.18"
-                numOctaves="2"
-                seed="7"
-                result="noise"
-              />
-              <feDisplacementMap
-                in="SourceGraphic"
-                in2="noise"
-                scale="1.9"
-                xChannelSelector="R"
-                yChannelSelector="G"
-                result="rippled"
-              />
-              <feGaussianBlur in="rippled" stdDeviation="0.45" result="softened" />
-              <feMerge>
-                <feMergeNode in="softened" />
-                <feMergeNode in="rippled" />
-              </feMerge>
-            </filter>
-            <filter
-              id="smudge-blur"
-              x="-150%"
-              y="-150%"
-              width="400%"
-              height="400%"
-              colorInterpolationFilters="sRGB"
-            >
-              <feTurbulence
-                type="fractalNoise"
-                baseFrequency="0.12"
-                numOctaves="2"
-                seed="11"
-                result="noise"
-              />
-              <feDisplacementMap
-                in="SourceGraphic"
-                in2="noise"
-                scale="2.8"
-                xChannelSelector="R"
-                yChannelSelector="G"
-                result="warped"
-              />
-              <feGaussianBlur in="warped" stdDeviation="2.6" />
-            </filter>
-            <filter
-              id="smudge-core-blur"
-              x="-180%"
-              y="-180%"
-              width="460%"
-              height="460%"
-              colorInterpolationFilters="sRGB"
-            >
-              <feGaussianBlur in="SourceGraphic" stdDeviation="1.8" />
-            </filter>
-            <filter
-              id="station-smudge-blur"
-              x="-180%"
-              y="-180%"
-              width="460%"
-              height="460%"
-              colorInterpolationFilters="sRGB"
-            >
-              <feGaussianBlur in="SourceGraphic" stdDeviation="1.2" />
-            </filter>
             <radialGradient id="smudge-outer" cx="50%" cy="50%" r="50%">
               {theme === 'dark' ? (
                 <>
@@ -290,11 +258,23 @@ export function AscentMapView({
             d={FUJI_TRAIL_SVG_PATH}
             fill="none"
             stroke="var(--trail-glow-outer)"
-            strokeWidth="2.8"
+            strokeWidth="8.5"
             strokeLinecap="round"
             strokeLinejoin="round"
-            opacity={theme === 'dark' ? 0.5 : 0.36}
-            filter="url(#river-halo)"
+            opacity={theme === 'dark' ? 0.13 : 0.11}
+            strokeDasharray={trailLength}
+            strokeDashoffset={dashOffset}
+            style={{ transition: 'stroke-dashoffset 600ms cubic-bezier(0.22, 1, 0.36, 1)' }}
+          />
+
+          <path
+            d={FUJI_TRAIL_SVG_PATH}
+            fill="none"
+            stroke="var(--trail-glow-outer)"
+            strokeWidth="4.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={theme === 'dark' ? 0.28 : 0.22}
             strokeDasharray={trailLength}
             strokeDashoffset={dashOffset}
             style={{ transition: 'stroke-dashoffset 600ms cubic-bezier(0.22, 1, 0.36, 1)' }}
@@ -305,43 +285,41 @@ export function AscentMapView({
               d={FUJI_TRAIL_SVG_PATH}
               fill="none"
               stroke="var(--trail-contrast)"
-              strokeWidth="1.9"
+              strokeWidth="2.3"
               strokeLinecap="round"
               strokeLinejoin="round"
-              opacity="0.55"
+              opacity="0.48"
               strokeDasharray={trailLength}
               strokeDashoffset={dashOffset}
               style={{ transition: 'stroke-dashoffset 600ms cubic-bezier(0.22, 1, 0.36, 1)' }}
             />
           )}
 
-          <g filter="url(#river-shimmer)">
-            <path
-              d={FUJI_TRAIL_SVG_PATH}
-              fill="none"
-              stroke="var(--trail-color)"
-              strokeWidth="1.3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              opacity={theme === 'dark' ? 0.94 : 0.9}
-              strokeDasharray={trailLength}
-              strokeDashoffset={dashOffset}
-              style={{ transition: 'stroke-dashoffset 600ms cubic-bezier(0.22, 1, 0.36, 1)' }}
-            />
+          <path
+            d={FUJI_TRAIL_SVG_PATH}
+            fill="none"
+            stroke="var(--trail-color)"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={theme === 'dark' ? 0.94 : 0.9}
+            strokeDasharray={trailLength}
+            strokeDashoffset={dashOffset}
+            style={{ transition: 'stroke-dashoffset 600ms cubic-bezier(0.22, 1, 0.36, 1)' }}
+          />
 
-            <path
-              d={FUJI_TRAIL_SVG_PATH}
-              fill="none"
-              stroke="var(--trail-core)"
-              strokeWidth="0.65"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              opacity={theme === 'dark' ? 0.92 : 0.88}
-              strokeDasharray={trailLength}
-              strokeDashoffset={dashOffset}
-              style={{ transition: 'stroke-dashoffset 600ms cubic-bezier(0.22, 1, 0.36, 1)' }}
-            />
-          </g>
+          <path
+            d={FUJI_TRAIL_SVG_PATH}
+            fill="none"
+            stroke="var(--trail-core)"
+            strokeWidth="0.7"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={theme === 'dark' ? 0.94 : 0.88}
+            strokeDasharray={trailLength}
+            strokeDashoffset={dashOffset}
+            style={{ transition: 'stroke-dashoffset 600ms cubic-bezier(0.22, 1, 0.36, 1)' }}
+          />
 
           {FUJI_STATIONS.map((station) => {
             const reached = ascent.progress + 0.001 >= station.progress;
@@ -364,10 +342,9 @@ export function AscentMapView({
                   <ellipse
                     cx={station.x}
                     cy={station.y}
-                    rx="4.5"
-                    ry="3.9"
+                    rx="5.5"
+                    ry="4.8"
                     fill="url(#station-smudge)"
-                    filter="url(#station-smudge-blur)"
                   />
                 ) : (
                   <circle
@@ -445,20 +422,18 @@ export function AscentMapView({
               <ellipse
                 cx="0"
                 cy="0"
-                rx="11.5"
-                ry="9.5"
+                rx="14"
+                ry="12"
                 transform="rotate(-14)"
                 fill="url(#smudge-outer)"
-                filter="url(#smudge-blur)"
               />
               <ellipse
                 cx="0"
                 cy="0"
-                rx="4.8"
-                ry="4"
+                rx="6.2"
+                ry="5.2"
                 transform="rotate(18)"
                 fill="url(#smudge-core)"
-                filter="url(#smudge-core-blur)"
               />
             </g>
           </g>
@@ -475,7 +450,7 @@ export function AscentMapView({
         aria-label="Ascent telemetry HUD"
         className={`absolute left-5 top-5 z-10 max-w-xs transition-transform duration-150 ease-out motion-reduce:transition-none sm:left-7 sm:top-6 ${navRevealed ? 'translate-y-[104px] sm:translate-y-[61px]' : 'translate-y-0'}`}
       >
-        <div className="text-[10px] font-semibold tracking-[0.22em] text-[var(--ink-muted)]">
+        <div className="text-[10px] font-semibold tracking-[0.22em] text-[var(--map-phase-accent)]">
           {phaseLabel} · {ascent.completedSessions}/{ascent.sessionsPerSummit}
         </div>
         <div className="font-dot mt-0.5 text-[clamp(2.4rem,4.8vw,3.5rem)] font-bold leading-none text-[var(--ink)]">
@@ -515,7 +490,7 @@ export function AscentMapView({
             type="button"
             onClick={onSkip}
             aria-label="Skip to next phase"
-            className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--line-strong)] bg-[var(--surface-overlay)] text-[var(--ink)] backdrop-blur-sm"
+            className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--line-strong)] bg-[var(--surface-overlay)] text-[var(--ink)]"
           >
             <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -525,7 +500,7 @@ export function AscentMapView({
             disabled={!canResetTrail}
             aria-label="Reset trail"
             title="Reset trail"
-            className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--line-strong)] bg-[var(--surface-overlay)] text-[var(--ink)] backdrop-blur-sm transition-colors hover:bg-[var(--surface-elevated)] disabled:cursor-not-allowed disabled:opacity-40"
+            className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--line-strong)] bg-[var(--surface-overlay)] text-[var(--ink)] transition-colors hover:bg-[var(--surface-elevated)] disabled:cursor-not-allowed disabled:opacity-40"
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -533,7 +508,7 @@ export function AscentMapView({
       </section>
 
       <div
-        className={`absolute right-4 top-5 z-10 flex flex-col items-center gap-0.5 rounded-full border border-[var(--line)] bg-[var(--surface-overlay)] p-1 backdrop-blur-md transition-transform duration-150 ease-out motion-reduce:transition-none sm:right-6 sm:top-6 ${navRevealed ? 'translate-y-[104px] sm:translate-y-[61px]' : 'translate-y-0'}`}
+        className={`absolute right-4 top-5 z-10 flex flex-col items-center gap-0.5 rounded-full border border-[var(--line)] bg-[var(--surface-overlay)] p-1 transition-transform duration-150 ease-out motion-reduce:transition-none sm:right-6 sm:top-6 ${navRevealed ? 'translate-y-[104px] sm:translate-y-[61px]' : 'translate-y-0'}`}
       >
         <button
           type="button"

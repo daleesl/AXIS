@@ -1,5 +1,7 @@
 export type ThemeMode = 'light' | 'dark';
 
+export type MapStyle = 'color' | 'monochrome';
+
 export type ViewMode = 'lock-in' | 'ascent' | 'board';
 
 export type TimerPhase = 'focus' | 'shortBreak' | 'longBreak';
@@ -73,9 +75,13 @@ export interface KanbanState {
 
 export interface AppSettings {
   theme: ThemeMode;
+  mapStyle: MapStyle;
   autoRevealOnBreak: boolean;
   timer: TimerSettings;
   ambientVolumes: Record<AmbientChannel, number>;
+  masterVolume: number;
+  musicVolume: number;
+  isMuted: boolean;
   lastYouTubeUrl: string;
 }
 

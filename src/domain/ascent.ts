@@ -1,6 +1,8 @@
 import type { AscentSnapshot, AscentState, FujiStation, TimerPhase } from '../types';
 
 export const FUJI_MAP_VIEWBOX = { width: 1344, height: 756 } as const;
+// trims upper sky to center route on windowed 16:9 screens
+export const FUJI_WINDOWED_VIEWBOX = { x: 0, y: 78, width: 1344, height: 678 } as const;
 
 export const FUJI_STATIONS: readonly FujiStation[] = [
   {
@@ -9,8 +11,8 @@ export const FUJI_STATIONS: readonly FujiStation[] = [
     shortName: 'KAWAGUCHIKO',
     elevationMeters: 830,
     progress: 0,
-    x: 302,
-    y: 376,
+    x: 301,
+    y: 382,
     labelOffsetX: 20,
     labelOffsetY: -18,
     labelAlign: 'start',
@@ -21,8 +23,8 @@ export const FUJI_STATIONS: readonly FujiStation[] = [
     shortName: '5TH STATION',
     elevationMeters: 2305,
     progress: 0.25,
-    x: 508,
-    y: 682,
+    x: 506,
+    y: 681,
     labelOffsetX: -18,
     labelOffsetY: -22,
     labelAlign: 'end',
@@ -33,8 +35,8 @@ export const FUJI_STATIONS: readonly FujiStation[] = [
     shortName: '7TH STATION',
     elevationMeters: 2700,
     progress: 0.5,
-    x: 758,
-    y: 514,
+    x: 765,
+    y: 517,
     labelOffsetX: -22,
     labelOffsetY: -20,
     labelAlign: 'end',
@@ -45,8 +47,8 @@ export const FUJI_STATIONS: readonly FujiStation[] = [
     shortName: '8TH STATION',
     elevationMeters: 3100,
     progress: 0.75,
-    x: 896,
-    y: 348,
+    x: 888,
+    y: 355,
     labelOffsetX: -22,
     labelOffsetY: -18,
     labelAlign: 'end',
@@ -65,32 +67,50 @@ export const FUJI_STATIONS: readonly FujiStation[] = [
   },
 ];
 
-// follows the winding valley stream, ravine, and ridge route in both 1:1 aligned 1344x756 fuji maps
-export const FUJI_TRAIL_SVG_PATH = [
-  'M 302 376',
-  'C 296 388, 294 396, 306 404',
-  'C 320 412, 338 416, 332 426',
-  'C 326 434, 322 436, 334 442',
-  'C 344 448, 342 456, 324 468',
-  'C 302 482, 270 494, 242 508',
-  'C 220 518, 206 530, 190 546',
-  'C 176 560, 172 572, 180 588',
-  'C 190 606, 202 628, 222 648',
-  'C 246 672, 274 686, 320 690',
-  'C 372 694, 440 690, 508 682',
-  'C 554 676, 594 662, 622 636',
-  'C 644 616, 656 600, 672 578',
-  'C 688 558, 712 552, 732 534',
-  'C 744 524, 750 520, 758 514',
-  'C 780 500, 804 492, 816 474',
-  'C 828 456, 814 440, 828 422',
-  'C 842 404, 864 388, 876 370',
-  'C 884 358, 888 354, 896 348',
-  'C 914 334, 932 322, 940 302',
-  'C 948 284, 968 276, 982 256',
-  'C 994 238, 1004 226, 1022 210',
-  'C 1040 194, 1054 174, 1078 152',
-].join(' ');
+// follows the carved route across both 1344x756 fuji maps
+export const FUJI_TRAIL_WAYPOINTS: readonly (readonly [number, number])[] = [
+  [301, 382], [297, 393], [302, 401], [318, 408], [334, 417], [336, 422],
+  [324, 430], [325, 436], [338, 442], [346, 448], [341, 454], [324, 461],
+  [319, 471], [308, 480], [284, 487], [260, 496], [248, 504], [244, 515],
+  [238, 524], [222, 529], [200, 536], [187, 544], [181, 554], [180, 563],
+  [169, 572], [175, 581], [188, 594], [195, 606], [197, 619], [208, 629],
+  [229, 640], [250, 652], [258, 661], [262, 674], [270, 684], [286, 689],
+  [316, 689], [352, 686], [386, 686], [406, 691], [425, 701], [441, 707],
+  [449, 711], [462, 702], [484, 696], [498, 691], [506, 681], [524, 673],
+  [546, 668], [564, 672], [576, 663], [582, 654], [598, 648], [614, 638],
+  [634, 627], [653, 619], [661, 608], [664, 596], [668, 588], [680, 583],
+  [687, 573], [690, 563], [708, 556], [728, 548], [746, 538], [758, 529],
+  [765, 517], [779, 506], [786, 492], [800, 479], [819, 469], [824, 454],
+  [827, 440], [842, 424], [852, 409], [862, 396], [874, 380], [877, 368],
+  [888, 355], [906, 337], [928, 315], [952, 290], [978, 261], [1006, 228],
+  [1034, 194], [1058, 166], [1078, 152],
+];
+
+function round1(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+export function buildSmoothSvgPath(
+  points: readonly (readonly [number, number])[],
+  tension = 0.45,
+): string {
+  if (points.length === 0) return '';
+  const parts = [`M ${points[0][0]} ${points[0][1]}`];
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const p0 = points[Math.max(0, i - 1)];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[Math.min(points.length - 1, i + 2)];
+    const c1x = round1(p1[0] + ((p2[0] - p0[0]) * tension) / 3);
+    const c1y = round1(p1[1] + ((p2[1] - p0[1]) * tension) / 3);
+    const c2x = round1(p2[0] - ((p3[0] - p1[0]) * tension) / 3);
+    const c2y = round1(p2[1] - ((p3[1] - p1[1]) * tension) / 3);
+    parts.push(`C ${c1x} ${c1y}, ${c2x} ${c2y}, ${p2[0]} ${p2[1]}`);
+  }
+  return parts.join(' ');
+}
+
+export const FUJI_TRAIL_SVG_PATH = buildSmoothSvgPath(FUJI_TRAIL_WAYPOINTS);
 
 export function createInitialAscentState(): AscentState {
   return {
