@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, ArrowRight, Play, Plus, Trash2, X } from 'lucide-react';
-import { getTasksByColumn } from '../domain/kanban';
+import { getSubtaskProgress, getTasksByColumn } from '../domain/kanban';
 import type { KanbanColumn, KanbanState } from '../types';
 
 interface KanbanViewProps {
   kanban: KanbanState;
   isFullscreen: boolean;
   navRevealed: boolean;
-  onAddTask: (title: string, note: string) => void;
+  onAddTask: (title: string, note: string, subtasks: string[]) => void;
+  onAddSubtask: (taskId: string, title: string) => void;
+  onToggleSubtask: (taskId: string, subtaskId: string) => void;
+  onDeleteSubtask: (taskId: string, subtaskId: string) => void;
   onMoveTask: (taskId: string, column: KanbanColumn) => void;
   onDeleteTask: (taskId: string) => void;
   onLockInTask: (taskId: string) => void;
@@ -24,6 +27,9 @@ export function KanbanView({
   isFullscreen,
   navRevealed,
   onAddTask,
+  onAddSubtask,
+  onToggleSubtask,
+  onDeleteSubtask,
   onMoveTask,
   onDeleteTask,
   onLockInTask,
@@ -31,14 +37,35 @@ export function KanbanView({
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
+  const [draftSubtasks, setDraftSubtasks] = useState<string[]>([]);
+  const [draftStep, setDraftStep] = useState('');
+  const [addingStepForId, setAddingStepForId] = useState<string | null>(null);
+  const [inlineStepText, setInlineStepText] = useState('');
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverCol, setDragOverCol] = useState<KanbanColumn | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const inlineStepInputRef = useRef<HTMLInputElement | null>(null);
 
   const closeAddModal = () => {
     setAddModalOpen(false);
     setTitle('');
     setNote('');
+    setDraftSubtasks([]);
+    setDraftStep('');
+  };
+
+  const stageDraftStep = () => {
+    const trimmed = draftStep.trim();
+    if (!trimmed) return;
+    setDraftSubtasks((prev) => [...prev, trimmed]);
+    setDraftStep('');
+  };
+
+  const submitInlineStep = (taskId: string) => {
+    const trimmed = inlineStepText.trim();
+    if (!trimmed) return;
+    onAddSubtask(taskId, trimmed);
+    setInlineStepText('');
   };
 
   useEffect(() => {
@@ -47,22 +74,26 @@ export function KanbanView({
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setAddModalOpen(false);
-        setTitle('');
-        setNote('');
+        closeAddModal();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [addModalOpen]);
 
+  useEffect(() => {
+    if (addingStepForId) {
+      inlineStepInputRef.current?.focus();
+    }
+  }, [addingStepForId]);
+
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
     if (!title.trim()) return;
-    onAddTask(title, note);
-    setTitle('');
-    setNote('');
-    setAddModalOpen(false);
+    const trailingStep = draftStep.trim();
+    const subtasks = trailingStep ? [...draftSubtasks, trailingStep] : draftSubtasks;
+    onAddTask(title, note, subtasks);
+    closeAddModal();
   };
 
   return (
@@ -133,10 +164,13 @@ export function KanbanView({
                 ) : (
                   tasks.map((task) => {
                     const isActive = kanban.activeTaskId === task.id;
+                    const { done, total } = getSubtaskProgress(task);
+                    const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+                    const isAddingStep = addingStepForId === task.id;
                     return (
                       <article
                         key={task.id}
-                        draggable
+                        draggable={!isAddingStep}
                         onDragStart={(e) => {
                           setDraggingId(task.id);
                           e.dataTransfer.setData('text/plain', task.id);
@@ -169,6 +203,112 @@ export function KanbanView({
                             {task.note}
                           </p>
                         )}
+
+                        {total > 0 && (
+                          <div className="mt-2.5">
+                            <div className="flex items-center gap-2">
+                              <div className="h-[2px] flex-1 overflow-hidden rounded-full bg-[var(--line)]">
+                                <div
+                                  className="h-full bg-[var(--ink)] transition-all duration-150"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                              <span className="font-dot shrink-0 text-[11px] leading-none text-[var(--ink-muted)]">
+                                {done}/{total}
+                              </span>
+                            </div>
+
+                            <ul className="mt-2 max-h-44 space-y-1.5 overflow-y-auto pr-0.5">
+                              {task.subtasks.map((sub) => (
+                                <li key={sub.id} className="group flex items-start justify-between gap-1.5">
+                                  <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 text-[11px] leading-snug">
+                                    <input
+                                      type="checkbox"
+                                      checked={sub.done}
+                                      onChange={() => onToggleSubtask(task.id, sub.id)}
+                                      className="mt-0.5 h-3.5 w-3.5 shrink-0 cursor-pointer accent-[var(--ink)]"
+                                    />
+                                    <span
+                                      className={[
+                                        'break-words',
+                                        sub.done
+                                          ? 'text-[var(--ink-subtle)] line-through'
+                                          : 'text-[var(--ink)]',
+                                      ].join(' ')}
+                                    >
+                                      {sub.title}
+                                    </span>
+                                  </label>
+                                  <button
+                                    type="button"
+                                    onClick={() => onDeleteSubtask(task.id, sub.id)}
+                                    aria-label={`Remove step ${sub.title}`}
+                                    className="shrink-0 p-0.5 text-[var(--ink-subtle)] hover:text-[var(--ink)]"
+                                  >
+                                    <X className="h-3 w-3" aria-hidden="true" />
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+
+                        <div className="mt-2">
+                          {isAddingStep ? (
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                ref={inlineStepInputRef}
+                                type="text"
+                                value={inlineStepText}
+                                onChange={(e) => setInlineStepText(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    submitInlineStep(task.id);
+                                  } else if (e.key === 'Escape') {
+                                    setAddingStepForId(null);
+                                    setInlineStepText('');
+                                  }
+                                }}
+                                placeholder="New step..."
+                                aria-label={`New step for ${task.title}`}
+                                className="h-7 min-w-0 flex-1 rounded border border-[var(--line-strong)] bg-[var(--surface)] px-2 text-[11px] text-[var(--ink)] placeholder:text-[var(--ink-subtle)] focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => submitInlineStep(task.id)}
+                                disabled={!inlineStepText.trim()}
+                                className="h-7 shrink-0 rounded bg-[var(--invert-bg)] px-2 text-[10px] font-semibold tracking-[0.08em] text-[var(--invert-ink)] disabled:opacity-40"
+                              >
+                                ADD
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAddingStepForId(null);
+                                  setInlineStepText('');
+                                }}
+                                aria-label="Cancel adding step"
+                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded border border-[var(--line)] text-[var(--ink-subtle)] hover:border-[var(--ink)] hover:text-[var(--ink)]"
+                              >
+                                <X className="h-3 w-3" aria-hidden="true" />
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAddingStepForId(task.id);
+                                setInlineStepText('');
+                              }}
+                              aria-label={`Add step to ${task.title}`}
+                              className="inline-flex items-center gap-1 text-[10px] font-medium tracking-[0.06em] text-[var(--ink-subtle)] transition-colors hover:text-[var(--ink)]"
+                            >
+                              <Plus className="h-3 w-3" aria-hidden="true" />
+                              <span>Add step</span>
+                            </button>
+                          )}
+                        </div>
 
                         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] pt-2.5">
                           <div className="flex items-center gap-1">
@@ -266,6 +406,70 @@ export function KanbanView({
                   aria-label="New task title"
                   className="h-10 w-full rounded-lg border border-[var(--line-strong)] bg-[var(--surface)] px-3 text-xs text-[var(--ink)] placeholder:text-[var(--ink-subtle)] focus:outline-none"
                 />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="new-task-step"
+                  className="mb-2 block text-[11px] font-semibold tracking-[0.14em] text-[var(--ink-muted)]"
+                >
+                  CHECKLIST (OPTIONAL)
+                </label>
+                {draftSubtasks.length > 0 && (
+                  <ul className="mb-2 max-h-36 space-y-1.5 overflow-y-auto pr-0.5">
+                    {draftSubtasks.map((step, idx) => (
+                      <li
+                        key={`${idx}-${step}`}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1.5 text-xs text-[var(--ink)]"
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span
+                            className="h-3 w-3 shrink-0 rounded-[2px] border border-[var(--line-strong)]"
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">{step}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraftSubtasks((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          aria-label={`Remove draft step ${step}`}
+                          className="shrink-0 p-0.5 text-[var(--ink-subtle)] hover:text-[var(--ink)]"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="flex gap-2">
+                  <input
+                    id="new-task-step"
+                    type="text"
+                    value={draftStep}
+                    onChange={(e) => setDraftStep(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        stageDraftStep();
+                      }
+                    }}
+                    placeholder="Add a step... (press Enter)"
+                    aria-label="Add checklist step"
+                    className="h-9 min-w-0 flex-1 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 text-xs text-[var(--ink)] placeholder:text-[var(--ink-subtle)] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={stageDraftStep}
+                    disabled={!draftStep.trim()}
+                    aria-label="Add checklist step button"
+                    className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border border-[var(--line-strong)] bg-[var(--surface)] px-3 text-[10px] font-semibold tracking-[0.12em] text-[var(--ink)] hover:border-[var(--ink)] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Plus className="h-3 w-3" aria-hidden="true" />
+                    <span>ADD</span>
+                  </button>
+                </div>
               </div>
 
               <div>

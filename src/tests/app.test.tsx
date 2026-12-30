@@ -280,4 +280,52 @@ describe('AXIS app integration', () => {
     await user.click(screen.getByRole('button', { name: /open floating mini-window/i }));
     expect(screen.getByRole('status')).toHaveTextContent(/chrome or edge/i);
   });
+
+  it('supports creating tasks with subtasks, inline add/remove, auto-move, and Lock-In checklist sync', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: /board/i }));
+    await user.click(screen.getByRole('button', { name: /^add$/i }));
+
+    await user.type(screen.getByLabelText('New task title'), 'Tingi');
+    const stepInput = screen.getByLabelText('Add checklist step');
+    await user.type(stepInput, 'Do the receipt scanner{Enter}');
+    await user.type(stepInput, 'Temp step');
+    await user.click(screen.getByRole('button', { name: /add checklist step button/i }));
+    await user.click(screen.getByRole('button', { name: /remove draft step temp step/i }));
+    await user.type(stepInput, 'Do the debt tab');
+    await user.click(screen.getByRole('button', { name: /^add task$/i }));
+
+    const todoCol = screen.getByRole('region', { name: /^TO DO$/i });
+    const doingCol = screen.getByRole('region', { name: /^IN PROGRESS$/i });
+
+    expect(todoCol).toHaveTextContent('Tingi');
+    expect(todoCol).toHaveTextContent('0/2');
+
+    await user.click(screen.getByRole('checkbox', { name: /do the receipt scanner/i }));
+    expect(doingCol).toHaveTextContent('Tingi');
+    expect(doingCol).toHaveTextContent('1/2');
+
+    await user.click(screen.getByRole('button', { name: /add step to tingi/i }));
+    await user.type(screen.getByLabelText('New step for Tingi'), 'Polish UI{Enter}');
+    expect(doingCol).toHaveTextContent('1/3');
+
+    await user.click(screen.getByRole('button', { name: /remove step polish ui/i }));
+    expect(doingCol).toHaveTextContent('1/2');
+
+    await user.click(screen.getByRole('button', { name: /^lock in$/i }));
+    const checklistToggle = screen.getByRole('button', { name: /toggle active task checklist/i });
+    expect(checklistToggle).toHaveTextContent('1/2');
+
+    await user.click(checklistToggle);
+    await user.click(screen.getByRole('checkbox', { name: /do the debt tab/i }));
+    expect(screen.queryByRole('button', { name: /toggle active task checklist/i })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Current intention')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /board/i }));
+    const doneCol = screen.getByRole('region', { name: /^DONE$/i });
+    expect(doneCol).toHaveTextContent('Tingi');
+    expect(doneCol).toHaveTextContent('2/2');
+  });
 });

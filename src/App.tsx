@@ -9,12 +9,15 @@ import { SettingsModal } from './components/SettingsModal';
 import { TopBar } from './components/TopBar';
 import { computeAscentSnapshot, recordCompletedFocus, resetCurrentClimb } from './domain/ascent';
 import {
+  addSubtask,
   addTask,
+  deleteSubtask,
   deleteTask,
   getActiveTask,
   incrementActiveTaskPomodoro,
   lockInTask,
   moveTask,
+  toggleSubtask,
 } from './domain/kanban';
 import {
   advanceTimerPhase,
@@ -636,10 +639,31 @@ export default function App() {
     });
   }, []);
 
-  const handleAddTask = useCallback((title: string, note: string) => {
+  const handleAddTask = useCallback((title: string, note: string, subtasks: string[] = []) => {
     setState((prev) => ({
       ...prev,
-      kanban: addTask(prev.kanban, { title, note }),
+      kanban: addTask(prev.kanban, { title, note, subtasks }),
+    }));
+  }, []);
+
+  const handleAddSubtask = useCallback((taskId: string, title: string) => {
+    setState((prev) => ({
+      ...prev,
+      kanban: addSubtask(prev.kanban, taskId, title),
+    }));
+  }, []);
+
+  const handleToggleSubtask = useCallback((taskId: string, subtaskId: string) => {
+    setState((prev) => ({
+      ...prev,
+      kanban: toggleSubtask(prev.kanban, taskId, subtaskId),
+    }));
+  }, []);
+
+  const handleDeleteSubtask = useCallback((taskId: string, subtaskId: string) => {
+    setState((prev) => ({
+      ...prev,
+      kanban: deleteSubtask(prev.kanban, taskId, subtaskId),
     }));
   }, []);
 
@@ -820,6 +844,7 @@ export default function App() {
           onUpdateTimerSettings={handleUpdateTimerSettings}
           onIntentionChange={(intention) => setState((prev) => ({ ...prev, intention }))}
           onCompleteActiveTask={handleCompleteActiveTask}
+          onToggleSubtask={handleToggleSubtask}
           onOpenBoard={() => setView('board')}
         />
       )}
@@ -848,6 +873,9 @@ export default function App() {
           isFullscreen={isFullscreen}
           navRevealed={fullscreenNavVisible}
           onAddTask={handleAddTask}
+          onAddSubtask={handleAddSubtask}
+          onToggleSubtask={handleToggleSubtask}
+          onDeleteSubtask={handleDeleteSubtask}
           onMoveTask={handleMoveTask}
           onDeleteTask={handleDeleteTask}
           onLockInTask={handleLockInTask}

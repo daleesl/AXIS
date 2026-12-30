@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Check,
+  ChevronDown,
   Pause,
   Play,
   RotateCcw,
@@ -9,6 +10,7 @@ import {
   Target,
   X,
 } from 'lucide-react';
+import { getSubtaskProgress } from '../domain/kanban';
 import { clampMinutes } from '../domain/timer';
 import type { KanbanTask, TimerPhase, TimerSettings, TimerStatus } from '../types';
 import { InlineMusicBar, type MusicPlayerProps } from './MusicControls';
@@ -35,6 +37,7 @@ interface LockInViewProps {
   onUpdateTimerSettings: (patch: Partial<TimerSettings>) => void;
   onIntentionChange: (value: string) => void;
   onCompleteActiveTask: () => void;
+  onToggleSubtask: (taskId: string, subtaskId: string) => void;
   onOpenBoard: () => void;
 }
 
@@ -55,9 +58,36 @@ export function LockInView({
   onUpdateTimerSettings,
   onIntentionChange,
   onCompleteActiveTask,
+  onToggleSubtask,
   onOpenBoard,
 }: LockInViewProps) {
   const [timerSettingsOpen, setTimerSettingsOpen] = useState(false);
+  const [checklistOpen, setChecklistOpen] = useState(false);
+  const pillContainerRef = useRef<HTMLDivElement | null>(null);
+  const activeProgress = activeTask ? getSubtaskProgress(activeTask) : null;
+  const hasSubtasks = Boolean(activeProgress && activeProgress.total > 0);
+
+  useEffect(() => {
+    setChecklistOpen(false);
+  }, [activeTask?.id, hasSubtasks]);
+
+  useEffect(() => {
+    if (!checklistOpen) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setChecklistOpen(false);
+    };
+    const onMouseDown = (event: MouseEvent) => {
+      if (pillContainerRef.current && !pillContainerRef.current.contains(event.target as Node)) {
+        setChecklistOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onMouseDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onMouseDown);
+    };
+  }, [checklistOpen]);
 
   useEffect(() => {
     if (!timerSettingsOpen) return undefined;
@@ -112,38 +142,84 @@ export function LockInView({
             </button>
           </div>
 
-        <div className="mb-6 flex w-full max-w-lg items-center gap-2 rounded-full border border-[var(--line)] bg-[var(--surface)] px-3.5 py-2">
-          <Target className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" aria-hidden="true" />
-          {activeTask ? (
-            <>
-              <button
-                type="button"
-                onClick={onOpenBoard}
-                className="min-w-0 flex-1 truncate text-left text-xs font-medium tracking-[0.06em] text-[var(--ink)] hover:underline"
-              >
-                {activeTask.title}
-              </button>
-              <span className="font-dot shrink-0 text-xs text-[var(--ink-muted)]">
-                {activeTask.pomodoros}P
-              </span>
-              <button
-                type="button"
-                onClick={onCompleteActiveTask}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--invert-bg)] px-2.5 py-1 text-[10px] font-semibold tracking-[0.1em] text-[var(--invert-ink)]"
-              >
-                <Check className="h-3 w-3" aria-hidden="true" />
-                <span>DONE</span>
-              </button>
-            </>
-          ) : (
-            <input
-              type="text"
-              value={intention}
-              onChange={(e) => onIntentionChange(e.target.value)}
-              placeholder="Current intention (or Lock In a card from Board)"
-              aria-label="Current intention"
-              className="w-full bg-transparent text-xs tracking-[0.04em] text-[var(--ink)] placeholder:text-[var(--ink-subtle)] focus:outline-none"
-            />
+        <div ref={pillContainerRef} className="relative mb-6 w-full max-w-lg">
+          <div className="flex w-full items-center gap-2 rounded-full border border-[var(--line)] bg-[var(--surface)] px-3.5 py-2">
+            <Target className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" aria-hidden="true" />
+            {activeTask ? (
+              <>
+                <button
+                  type="button"
+                  onClick={onOpenBoard}
+                  className="min-w-0 flex-1 truncate text-left text-xs font-medium tracking-[0.06em] text-[var(--ink)] hover:underline"
+                >
+                  {activeTask.title}
+                </button>
+                {hasSubtasks && activeProgress && (
+                  <button
+                    type="button"
+                    onClick={() => setChecklistOpen((open) => !open)}
+                    aria-label="Toggle active task checklist"
+                    aria-expanded={checklistOpen}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--line-strong)] bg-[var(--surface-elevated)] px-2 py-0.5 text-[11px] text-[var(--ink)] transition-colors hover:border-[var(--ink)]"
+                  >
+                    <span className="font-dot leading-none">
+                      {activeProgress.done}/{activeProgress.total}
+                    </span>
+                    <ChevronDown
+                      className={`h-3 w-3 transition-transform ${checklistOpen ? 'rotate-180' : ''}`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                )}
+                <span className="font-dot shrink-0 text-xs text-[var(--ink-muted)]">
+                  {activeTask.pomodoros}P
+                </span>
+                <button
+                  type="button"
+                  onClick={onCompleteActiveTask}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--invert-bg)] px-2.5 py-1 text-[10px] font-semibold tracking-[0.1em] text-[var(--invert-ink)]"
+                >
+                  <Check className="h-3 w-3" aria-hidden="true" />
+                  <span>DONE</span>
+                </button>
+              </>
+            ) : (
+              <input
+                type="text"
+                value={intention}
+                onChange={(e) => onIntentionChange(e.target.value)}
+                placeholder="Current intention (or Lock In a card from Board)"
+                aria-label="Current intention"
+                className="w-full bg-transparent text-xs tracking-[0.04em] text-[var(--ink)] placeholder:text-[var(--ink-subtle)] focus:outline-none"
+              />
+            )}
+          </div>
+
+          {checklistOpen && activeTask && hasSubtasks && (
+            <div className="absolute left-0 right-0 top-full z-20 mt-2 rounded-xl border border-[var(--line-strong)] bg-[var(--surface-elevated)] p-2.5 shadow-xl">
+              <ul className="max-h-56 space-y-1.5 overflow-y-auto">
+                {activeTask.subtasks.map((sub) => (
+                  <li key={sub.id}>
+                    <label className="flex cursor-pointer items-start gap-2 rounded-lg px-2 py-1 text-xs transition-colors hover:bg-[var(--surface)]">
+                      <input
+                        type="checkbox"
+                        checked={sub.done}
+                        onChange={() => onToggleSubtask(activeTask.id, sub.id)}
+                        className="mt-0.5 h-3.5 w-3.5 shrink-0 cursor-pointer accent-[var(--ink)]"
+                      />
+                      <span
+                        className={[
+                          'break-words',
+                          sub.done ? 'text-[var(--ink-subtle)] line-through' : 'text-[var(--ink)]',
+                        ].join(' ')}
+                      >
+                        {sub.title}
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </div>
 
