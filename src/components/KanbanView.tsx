@@ -1,14 +1,30 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, ArrowRight, Play, Plus, Trash2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Pencil, Play, Plus, Trash2, X } from 'lucide-react';
 import { getSubtaskProgress, getTasksByColumn } from '../domain/kanban';
-import type { KanbanColumn, KanbanState } from '../types';
+import type { KanbanColumn, KanbanState, KanbanTask } from '../types';
+
+interface DraftSubtask {
+  key: string;
+  id?: string;
+  title: string;
+  done: boolean;
+}
 
 interface KanbanViewProps {
   kanban: KanbanState;
   isFullscreen: boolean;
   navRevealed: boolean;
   onAddTask: (title: string, note: string, subtasks: string[]) => void;
+  onUpdateTask: (
+    taskId: string,
+    patch: {
+      title: string;
+      note: string;
+      subtasks: Array<{ id?: string; title: string; done?: boolean }>;
+    },
+  ) => void;
   onAddSubtask: (taskId: string, title: string) => void;
+  onUpdateSubtask: (taskId: string, subtaskId: string, title: string) => void;
   onToggleSubtask: (taskId: string, subtaskId: string) => void;
   onDeleteSubtask: (taskId: string, subtaskId: string) => void;
   onMoveTask: (taskId: string, column: KanbanColumn) => void;
@@ -27,37 +43,78 @@ export function KanbanView({
   isFullscreen,
   navRevealed,
   onAddTask,
+  onUpdateTask,
   onAddSubtask,
+  onUpdateSubtask,
   onToggleSubtask,
   onDeleteSubtask,
   onMoveTask,
   onDeleteTask,
   onLockInTask,
 }: KanbanViewProps) {
-  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
-  const [draftSubtasks, setDraftSubtasks] = useState<string[]>([]);
+  const [draftSubtasks, setDraftSubtasks] = useState<DraftSubtask[]>([]);
   const [draftStep, setDraftStep] = useState('');
   const [addingStepForId, setAddingStepForId] = useState<string | null>(null);
   const [inlineStepText, setInlineStepText] = useState('');
+  const [editingSubtask, setEditingSubtask] = useState<{ taskId: string; subtaskId: string } | null>(
+    null,
+  );
+  const [editingSubtaskText, setEditingSubtaskText] = useState('');
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverCol, setDragOverCol] = useState<KanbanColumn | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const inlineStepInputRef = useRef<HTMLInputElement | null>(null);
+  const editSubtaskInputRef = useRef<HTMLInputElement | null>(null);
+  const draftInputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
+  const draftKeySeqRef = useRef(0);
 
-  const closeAddModal = () => {
-    setAddModalOpen(false);
+  const nextDraftKey = () => {
+    draftKeySeqRef.current += 1;
+    return `draft-${draftKeySeqRef.current}`;
+  };
+
+  const closeModal = () => {
+    setModalOpen(false);
+    setEditingTaskId(null);
     setTitle('');
     setNote('');
     setDraftSubtasks([]);
     setDraftStep('');
   };
 
+  const openAddModal = () => {
+    setEditingTaskId(null);
+    setTitle('');
+    setNote('');
+    setDraftSubtasks([]);
+    setDraftStep('');
+    setModalOpen(true);
+  };
+
+  const openEditModal = (task: KanbanTask) => {
+    setEditingTaskId(task.id);
+    setTitle(task.title);
+    setNote(task.note);
+    setDraftSubtasks(
+      task.subtasks.map((sub) => ({
+        key: nextDraftKey(),
+        id: sub.id,
+        title: sub.title,
+        done: sub.done,
+      })),
+    );
+    setDraftStep('');
+    setModalOpen(true);
+  };
+
   const stageDraftStep = () => {
     const trimmed = draftStep.trim();
     if (!trimmed) return;
-    setDraftSubtasks((prev) => [...prev, trimmed]);
+    setDraftSubtasks((prev) => [...prev, { key: nextDraftKey(), title: trimmed, done: false }]);
     setDraftStep('');
   };
 
@@ -68,18 +125,28 @@ export function KanbanView({
     setInlineStepText('');
   };
 
+  const commitSubtaskEdit = () => {
+    if (!editingSubtask) return;
+    const trimmed = editingSubtaskText.trim();
+    if (trimmed) {
+      onUpdateSubtask(editingSubtask.taskId, editingSubtask.subtaskId, trimmed);
+    }
+    setEditingSubtask(null);
+    setEditingSubtaskText('');
+  };
+
   useEffect(() => {
-    if (!addModalOpen) return undefined;
+    if (!modalOpen) return undefined;
     titleInputRef.current?.focus();
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        closeAddModal();
+        closeModal();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [addModalOpen]);
+  }, [modalOpen]);
 
   useEffect(() => {
     if (addingStepForId) {
@@ -87,13 +154,34 @@ export function KanbanView({
     }
   }, [addingStepForId]);
 
+  useEffect(() => {
+    if (editingSubtask) {
+      editSubtaskInputRef.current?.focus();
+    }
+  }, [editingSubtask]);
+
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
     if (!title.trim()) return;
     const trailingStep = draftStep.trim();
-    const subtasks = trailingStep ? [...draftSubtasks, trailingStep] : draftSubtasks;
-    onAddTask(title, note, subtasks);
-    closeAddModal();
+    const nextDrafts = trailingStep
+      ? [...draftSubtasks, { key: nextDraftKey(), title: trailingStep, done: false }]
+      : draftSubtasks;
+
+    if (editingTaskId) {
+      onUpdateTask(editingTaskId, {
+        title,
+        note,
+        subtasks: nextDrafts.map(({ id, title: subTitle, done }) => ({ id, title: subTitle, done })),
+      });
+    } else {
+      onAddTask(
+        title,
+        note,
+        nextDrafts.map((item) => item.title),
+      );
+    }
+    closeModal();
   };
 
   return (
@@ -113,7 +201,7 @@ export function KanbanView({
 
           <button
             type="button"
-            onClick={() => setAddModalOpen(true)}
+            onClick={openAddModal}
             className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full bg-[var(--invert-bg)] px-4 text-[11px] font-semibold tracking-[0.14em] text-[var(--invert-ink)] transition-opacity hover:opacity-85"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -167,10 +255,11 @@ export function KanbanView({
                     const { done, total } = getSubtaskProgress(task);
                     const pct = total > 0 ? Math.round((done / total) * 100) : 0;
                     const isAddingStep = addingStepForId === task.id;
+                    const isEditingCardStep = editingSubtask?.taskId === task.id;
                     return (
                       <article
                         key={task.id}
-                        draggable={!isAddingStep}
+                        draggable={!isAddingStep && !isEditingCardStep}
                         onDragStart={(e) => {
                           setDraggingId(task.id);
                           e.dataTransfer.setData('text/plain', task.id);
@@ -188,14 +277,24 @@ export function KanbanView({
                           <p className="text-xs font-medium leading-relaxed text-[var(--ink)]">
                             {task.title}
                           </p>
-                          <button
-                            type="button"
-                            onClick={() => onDeleteTask(task.id)}
-                            aria-label={`Delete ${task.title}`}
-                            className="shrink-0 p-1 text-[var(--ink-subtle)] hover:text-[var(--ink)]"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
+                          <div className="flex shrink-0 items-center gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(task)}
+                              aria-label={`Edit ${task.title}`}
+                              className="p-1 text-[var(--ink-subtle)] hover:text-[var(--ink)]"
+                            >
+                              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onDeleteTask(task.id)}
+                              aria-label={`Delete ${task.title}`}
+                              className="p-1 text-[var(--ink-subtle)] hover:text-[var(--ink)]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
                         </div>
 
                         {task.note && (
@@ -218,37 +317,101 @@ export function KanbanView({
                               </span>
                             </div>
 
-                            <ul className="mt-2 max-h-44 space-y-1.5 overflow-y-auto pr-0.5">
-                              {task.subtasks.map((sub) => (
-                                <li key={sub.id} className="group flex items-start justify-between gap-1.5">
-                                  <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 text-[11px] leading-snug">
-                                    <input
-                                      type="checkbox"
-                                      checked={sub.done}
-                                      onChange={() => onToggleSubtask(task.id, sub.id)}
-                                      className="mt-0.5 h-3.5 w-3.5 shrink-0 cursor-pointer accent-[var(--ink)]"
-                                    />
-                                    <span
-                                      className={[
-                                        'break-words',
-                                        sub.done
-                                          ? 'text-[var(--ink-subtle)] line-through'
-                                          : 'text-[var(--ink)]',
-                                      ].join(' ')}
-                                    >
-                                      {sub.title}
-                                    </span>
-                                  </label>
-                                  <button
-                                    type="button"
-                                    onClick={() => onDeleteSubtask(task.id, sub.id)}
-                                    aria-label={`Remove step ${sub.title}`}
-                                    className="shrink-0 p-0.5 text-[var(--ink-subtle)] hover:text-[var(--ink)]"
+                            <ul className="mt-2 space-y-1.5">
+                              {task.subtasks.map((sub) => {
+                                const isEditingThisSub =
+                                  editingSubtask?.taskId === task.id &&
+                                  editingSubtask.subtaskId === sub.id;
+                                if (isEditingThisSub) {
+                                  return (
+                                    <li key={sub.id} className="flex items-center gap-1">
+                                      <input
+                                        ref={editSubtaskInputRef}
+                                        type="text"
+                                        value={editingSubtaskText}
+                                        onChange={(e) => setEditingSubtaskText(e.target.value)}
+                                        onKeyDown={(e) => {
+                                          if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            commitSubtaskEdit();
+                                          } else if (e.key === 'Escape') {
+                                            setEditingSubtask(null);
+                                            setEditingSubtaskText('');
+                                          }
+                                        }}
+                                        aria-label={`Edit step input for ${sub.title}`}
+                                        className="h-7 min-w-0 flex-1 rounded border border-[var(--line-strong)] bg-[var(--surface)] px-2 text-[11px] text-[var(--ink)] focus:outline-none"
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={commitSubtaskEdit}
+                                        aria-label="Save step"
+                                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-[var(--invert-bg)] text-[var(--invert-ink)] hover:opacity-85"
+                                      >
+                                        <Check className="h-3 w-3" aria-hidden="true" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingSubtask(null);
+                                          setEditingSubtaskText('');
+                                        }}
+                                        aria-label="Cancel editing step"
+                                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded border border-[var(--line)] text-[var(--ink-subtle)] hover:border-[var(--ink)] hover:text-[var(--ink)]"
+                                      >
+                                        <X className="h-3 w-3" aria-hidden="true" />
+                                      </button>
+                                    </li>
+                                  );
+                                }
+
+                                return (
+                                  <li
+                                    key={sub.id}
+                                    className="group -mx-1 flex items-start justify-between gap-1.5 rounded px-1 py-0.5 transition-colors hover:bg-[var(--surface)]"
                                   >
-                                    <X className="h-3 w-3" aria-hidden="true" />
-                                  </button>
-                                </li>
-                              ))}
+                                    <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 text-[11px] leading-snug">
+                                      <input
+                                        type="checkbox"
+                                        checked={sub.done}
+                                        onChange={() => onToggleSubtask(task.id, sub.id)}
+                                        className="mt-0.5 h-3.5 w-3.5 shrink-0 cursor-pointer accent-[var(--ink)]"
+                                      />
+                                      <span
+                                        className={[
+                                          'break-words',
+                                          sub.done
+                                            ? 'text-[var(--ink-subtle)] line-through'
+                                            : 'text-[var(--ink)]',
+                                        ].join(' ')}
+                                      >
+                                        {sub.title}
+                                      </span>
+                                    </label>
+                                    <div className="hover-reveal-actions flex shrink-0 items-center gap-0.5 opacity-60 transition-opacity duration-150">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingSubtask({ taskId: task.id, subtaskId: sub.id });
+                                          setEditingSubtaskText(sub.title);
+                                        }}
+                                        aria-label={`Edit step ${sub.title}`}
+                                        className="p-0.5 text-[var(--ink-subtle)] hover:text-[var(--ink)]"
+                                      >
+                                        <Pencil className="h-3 w-3" aria-hidden="true" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => onDeleteSubtask(task.id, sub.id)}
+                                        aria-label={`Remove step ${sub.title}`}
+                                        className="p-0.5 text-[var(--ink-subtle)] hover:text-[var(--ink)]"
+                                      >
+                                        <X className="h-3 w-3" aria-hidden="true" />
+                                      </button>
+                                    </div>
+                                  </li>
+                                );
+                              })}
                             </ul>
                           </div>
                         )}
@@ -364,23 +527,23 @@ export function KanbanView({
       </div>
       </main>
 
-      {addModalOpen && (
+      {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/45" onClick={closeAddModal} aria-hidden="true" />
+          <div className="absolute inset-0 bg-black/45" onClick={closeModal} aria-hidden="true" />
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Add task"
-            className="relative z-10 w-full max-w-md rounded-2xl border border-[var(--line-strong)] bg-[var(--bg)] p-5 shadow-2xl"
+            aria-label={editingTaskId ? 'Edit task' : 'Add task'}
+            className="relative z-10 max-h-[85vh] w-full max-w-md overflow-y-auto rounded-2xl border border-[var(--line-strong)] bg-[var(--bg)] p-5 shadow-2xl"
           >
             <div className="mb-5 flex items-center justify-between border-b border-[var(--line)] pb-3">
               <h2 className="font-display-clock text-sm font-extrabold tracking-[0.18em] text-[var(--ink)]">
-                NEW TASK
+                {editingTaskId ? 'EDIT TASK' : 'NEW TASK'}
               </h2>
               <button
                 type="button"
-                onClick={closeAddModal}
-                aria-label="Close add task modal"
+                onClick={closeModal}
+                aria-label={editingTaskId ? 'Close edit task modal' : 'Close add task modal'}
                 className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--line)] text-[var(--ink)] hover:border-[var(--ink)]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
@@ -403,7 +566,7 @@ export function KanbanView({
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="What are you locking in on?"
-                  aria-label="New task title"
+                  aria-label={editingTaskId ? 'Edit task title' : 'New task title'}
                   className="h-10 w-full rounded-lg border border-[var(--line-strong)] bg-[var(--surface)] px-3 text-xs text-[var(--ink)] placeholder:text-[var(--ink-subtle)] focus:outline-none"
                 />
               </div>
@@ -416,26 +579,61 @@ export function KanbanView({
                   CHECKLIST (OPTIONAL)
                 </label>
                 {draftSubtasks.length > 0 && (
-                  <ul className="mb-2 max-h-36 space-y-1.5 overflow-y-auto pr-0.5">
-                    {draftSubtasks.map((step, idx) => (
+                  <ul className="mb-2 space-y-1.5">
+                    {draftSubtasks.map((item, idx) => (
                       <li
-                        key={`${idx}-${step}`}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1.5 text-xs text-[var(--ink)]"
+                        key={item.key}
+                        className="group flex items-center gap-2 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1.5 text-xs text-[var(--ink)] transition-colors focus-within:border-[var(--ink)]"
                       >
-                        <span className="flex min-w-0 items-center gap-2">
-                          <span
-                            className="h-3 w-3 shrink-0 rounded-[2px] border border-[var(--line-strong)]"
-                            aria-hidden="true"
-                          />
-                          <span className="truncate">{step}</span>
+                        <span
+                          className={[
+                            'flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[2px] border',
+                            item.done
+                              ? 'border-[var(--ink)] bg-[var(--ink)] text-[var(--bg)]'
+                              : 'border-[var(--line-strong)]',
+                          ].join(' ')}
+                          aria-hidden="true"
+                        >
+                          {item.done && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
                         </span>
+                        <input
+                          ref={(el) => {
+                            if (el) draftInputRefs.current.set(item.key, el);
+                            else draftInputRefs.current.delete(item.key);
+                          }}
+                          type="text"
+                          value={item.title}
+                          onChange={(e) => {
+                            const nextVal = e.target.value;
+                            setDraftSubtasks((prev) =>
+                              prev.map((row) =>
+                                row.key === item.key ? { ...row, title: nextVal } : row,
+                              ),
+                            );
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                            }
+                          }}
+                          aria-label={`Checklist item ${idx + 1}`}
+                          className="min-w-0 flex-1 bg-transparent text-xs text-[var(--ink)] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => draftInputRefs.current.get(item.key)?.focus()}
+                          aria-label={`Edit draft step ${item.title}`}
+                          className="hover-reveal-actions shrink-0 p-0.5 text-[var(--ink-subtle)] opacity-60 transition-opacity duration-150 hover:text-[var(--ink)]"
+                        >
+                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
                         <button
                           type="button"
                           onClick={() =>
-                            setDraftSubtasks((prev) => prev.filter((_, i) => i !== idx))
+                            setDraftSubtasks((prev) => prev.filter((row) => row.key !== item.key))
                           }
-                          aria-label={`Remove draft step ${step}`}
-                          className="shrink-0 p-0.5 text-[var(--ink-subtle)] hover:text-[var(--ink)]"
+                          aria-label={`Remove draft step ${item.title}`}
+                          className="shrink-0 p-0.5 text-[var(--ink-subtle)] opacity-50 transition-opacity hover:opacity-100 hover:text-[var(--ink)]"
                         >
                           <X className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
@@ -485,7 +683,7 @@ export function KanbanView({
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                   placeholder="Context, steps, or reference link..."
-                  aria-label="Optional task note"
+                  aria-label={editingTaskId ? 'Edit task note' : 'Optional task note'}
                   className="w-full resize-none rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-2 text-xs text-[var(--ink)] placeholder:text-[var(--ink-subtle)] focus:outline-none"
                 />
               </div>
@@ -493,7 +691,7 @@ export function KanbanView({
               <div className="flex items-center justify-end gap-2 border-t border-[var(--line)] pt-4">
                 <button
                   type="button"
-                  onClick={closeAddModal}
+                  onClick={closeModal}
                   className="rounded-full border border-[var(--line)] px-4 py-2 text-[11px] font-semibold tracking-[0.12em] text-[var(--ink-muted)] hover:border-[var(--ink)] hover:text-[var(--ink)]"
                 >
                   CANCEL
@@ -503,7 +701,7 @@ export function KanbanView({
                   disabled={!title.trim()}
                   className="rounded-full bg-[var(--invert-bg)] px-5 py-2 text-[11px] font-semibold tracking-[0.14em] text-[var(--invert-ink)] transition-opacity hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  ADD TASK
+                  {editingTaskId ? 'SAVE CHANGES' : 'ADD TASK'}
                 </button>
               </div>
             </form>

@@ -197,7 +197,7 @@ export function LockInView({
 
           {checklistOpen && activeTask && hasSubtasks && (
             <div className="absolute left-0 right-0 top-full z-20 mt-2 rounded-xl border border-[var(--line-strong)] bg-[var(--surface-elevated)] p-2.5 shadow-xl">
-              <ul className="max-h-56 space-y-1.5 overflow-y-auto">
+              <ul className="max-h-[60vh] space-y-1.5 overflow-y-auto">
                 {activeTask.subtasks.map((sub) => (
                   <li key={sub.id}>
                     <label className="flex cursor-pointer items-start gap-2 rounded-lg px-2 py-1 text-xs transition-colors hover:bg-[var(--surface)]">
