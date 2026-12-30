@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AscentMapView } from './components/AscentMapView';
 import { AudioDrawer } from './components/AudioDrawer';
+import { ConfirmDialog } from './components/ConfirmDialog';
 import { KanbanView } from './components/KanbanView';
 import { LockInView } from './components/LockInView';
 import { PiPWidget } from './components/PiPWidget';
@@ -18,6 +19,8 @@ import {
   lockInTask,
   moveTask,
   toggleSubtask,
+  updateSubtask,
+  updateTask,
 } from './domain/kanban';
 import {
   advanceTimerPhase,
@@ -60,6 +63,14 @@ export default function App() {
   const [audioOpen, setAudioOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    onConfirm: () => void;
+  } | null>(null);
+  const pendingConfirmRef = useRef(pendingConfirm);
+  pendingConfirmRef.current = pendingConfirm;
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isFullscreenNavOpen, setIsFullscreenNavOpen] = useState(false);
 
@@ -335,12 +346,20 @@ export default function App() {
   }, []);
 
   const handleResetClimb = useCallback(() => {
-    setState((prev) => ({
-      ...prev,
-      ascent: resetCurrentClimb(prev.ascent),
-      timer: createInitialTimerState(prev.settings.timer),
-    }));
-    showToast('Trail reset to Kawaguchiko.');
+    setPendingConfirm({
+      title: 'RESET CLIMB',
+      message:
+        'Reset your current Mt. Fuji trail and timer back to Kawaguchiko? Completed lifetime summits will be kept.',
+      confirmLabel: 'RESET',
+      onConfirm: () => {
+        setState((prev) => ({
+          ...prev,
+          ascent: resetCurrentClimb(prev.ascent),
+          timer: createInitialTimerState(prev.settings.timer),
+        }));
+        showToast('Trail reset to Kawaguchiko.');
+      },
+    });
   }, [showToast]);
 
   const handleSkipPhase = useCallback(() => {
@@ -513,7 +532,7 @@ export default function App() {
     }
   }, [playSelectedTrack]);
 
-  const handleDeleteLocalTrack = useCallback(
+  const performDeleteLocalTrack = useCallback(
     async (trackId: string) => {
       try {
         await removeLocalTrack(trackId);
@@ -528,6 +547,22 @@ export default function App() {
       }
     },
     [activeTrackId, showToast, stopStandardAudio],
+  );
+
+  const handleDeleteLocalTrack = useCallback(
+    (trackId: string) => {
+      const track = localTracks.find((t) => t.id === trackId);
+      if (!track) return;
+      setPendingConfirm({
+        title: 'REMOVE TRACK',
+        message: `Permanently remove "${track.title}" from local audio storage?`,
+        confirmLabel: 'REMOVE',
+        onConfirm: () => {
+          void performDeleteLocalTrack(trackId);
+        },
+      });
+    },
+    [localTracks, performDeleteLocalTrack],
   );
 
   const handleLoadYouTube = useCallback(
@@ -660,11 +695,45 @@ export default function App() {
     }));
   }, []);
 
-  const handleDeleteSubtask = useCallback((taskId: string, subtaskId: string) => {
+  const handleUpdateTask = useCallback(
+    (
+      taskId: string,
+      patch: {
+        title: string;
+        note: string;
+        subtasks: Array<{ id?: string; title: string; done?: boolean }>;
+      },
+    ) => {
+      setState((prev) => ({
+        ...prev,
+        kanban: updateTask(prev.kanban, taskId, patch),
+      }));
+    },
+    [],
+  );
+
+  const handleUpdateSubtask = useCallback((taskId: string, subtaskId: string, title: string) => {
     setState((prev) => ({
       ...prev,
-      kanban: deleteSubtask(prev.kanban, taskId, subtaskId),
+      kanban: updateSubtask(prev.kanban, taskId, subtaskId, title),
     }));
+  }, []);
+
+  const handleDeleteSubtask = useCallback((taskId: string, subtaskId: string) => {
+    const task = latestStateRef.current.kanban.tasksById[taskId];
+    const subtask = task?.subtasks.find((s) => s.id === subtaskId);
+    if (!task || !subtask) return;
+    setPendingConfirm({
+      title: 'DELETE STEP',
+      message: `Delete "${subtask.title}" from "${task.title}"? This cannot be undone.`,
+      confirmLabel: 'DELETE',
+      onConfirm: () => {
+        setState((prev) => ({
+          ...prev,
+          kanban: deleteSubtask(prev.kanban, taskId, subtaskId),
+        }));
+      },
+    });
   }, []);
 
   const handleMoveTask = useCallback((taskId: string, column: KanbanColumn) => {
@@ -675,10 +744,24 @@ export default function App() {
   }, []);
 
   const handleDeleteTask = useCallback((taskId: string) => {
-    setState((prev) => ({
-      ...prev,
-      kanban: deleteTask(prev.kanban, taskId),
-    }));
+    const task = latestStateRef.current.kanban.tasksById[taskId];
+    if (!task) return;
+    const stepCount = task.subtasks.length;
+    const detail =
+      stepCount === 0
+        ? `Delete "${task.title}"? This cannot be undone.`
+        : `Delete "${task.title}" and its ${stepCount} checklist ${stepCount === 1 ? 'step' : 'steps'}? This cannot be undone.`;
+    setPendingConfirm({
+      title: 'DELETE TASK',
+      message: detail,
+      confirmLabel: 'DELETE',
+      onConfirm: () => {
+        setState((prev) => ({
+          ...prev,
+          kanban: deleteTask(prev.kanban, taskId),
+        }));
+      },
+    });
   }, []);
 
   const handleLockInTask = useCallback((taskId: string) => {
@@ -719,7 +802,7 @@ export default function App() {
         target?.tagName === 'INPUT' ||
         target?.tagName === 'TEXTAREA' ||
         target?.isContentEditable;
-      if (typing) return;
+      if (typing || pendingConfirmRef.current) return;
 
       if (event.code === 'Space') {
         event.preventDefault();
@@ -873,7 +956,9 @@ export default function App() {
           isFullscreen={isFullscreen}
           navRevealed={fullscreenNavVisible}
           onAddTask={handleAddTask}
+          onUpdateTask={handleUpdateTask}
           onAddSubtask={handleAddSubtask}
+          onUpdateSubtask={handleUpdateSubtask}
           onToggleSubtask={handleToggleSubtask}
           onDeleteSubtask={handleDeleteSubtask}
           onMoveTask={handleMoveTask}
@@ -914,6 +999,19 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         onUpdateSettings={handleUpdateSettings}
         onResetClimb={handleResetClimb}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingConfirm)}
+        title={pendingConfirm?.title ?? ''}
+        message={pendingConfirm?.message ?? ''}
+        confirmLabel={pendingConfirm?.confirmLabel ?? 'CONFIRM'}
+        onCancel={() => setPendingConfirm(null)}
+        onConfirm={() => {
+          const action = pendingConfirm?.onConfirm;
+          setPendingConfirm(null);
+          action?.();
+        }}
       />
 
       {toast && (

@@ -119,6 +119,12 @@ describe('AXIS app integration', () => {
     expect(screen.getByText(/RESTING AT 5TH STATION/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /reset trail/i }));
+    expect(screen.getByRole('alertdialog', { name: /reset climb/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^cancel$/i }));
+    expect(screen.getByText(/RESTING AT 5TH STATION/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /reset trail/i }));
+    await user.click(screen.getByRole('button', { name: /^reset$/i }));
     expect(screen.getByText(/READY AT KAWAGUCHIKO/i)).toBeInTheDocument();
     expect(screen.getByText(/LOCKED IN · 0\/4/i)).toBeInTheDocument();
     expect(screen.getByText('25:00')).toBeInTheDocument();
@@ -312,6 +318,12 @@ describe('AXIS app integration', () => {
     expect(doingCol).toHaveTextContent('1/3');
 
     await user.click(screen.getByRole('button', { name: /remove step polish ui/i }));
+    expect(screen.getByRole('alertdialog', { name: /delete step/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^cancel$/i }));
+    expect(doingCol).toHaveTextContent('1/3');
+
+    await user.click(screen.getByRole('button', { name: /remove step polish ui/i }));
+    await user.click(screen.getByRole('button', { name: /^delete$/i }));
     expect(doingCol).toHaveTextContent('1/2');
 
     await user.click(screen.getByRole('button', { name: /^lock in$/i }));
@@ -327,5 +339,113 @@ describe('AXIS app integration', () => {
     const doneCol = screen.getByRole('region', { name: /^DONE$/i });
     expect(doneCol).toHaveTextContent('Tingi');
     expect(doneCol).toHaveTextContent('2/2');
+  });
+
+  it('displays 8+ subtasks without internal height clipping and supports inline and modal editing', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: /board/i }));
+    await user.click(screen.getByRole('button', { name: /^add$/i }));
+
+    await user.type(screen.getByLabelText('New task title'), 'OJT Application');
+    await user.type(screen.getByLabelText('Optional task note'), 'Apply with MOA');
+    const stepInput = screen.getByLabelText('Add checklist step');
+    for (let i = 1; i <= 8; i += 1) {
+      await user.type(stepInput, `Company ${i}{Enter}`);
+    }
+    await user.click(screen.getByRole('button', { name: /^add task$/i }));
+
+    const todoCol = screen.getByRole('region', { name: /^TO DO$/i });
+    expect(todoCol).toHaveTextContent('0/8');
+    const cardList = screen.getByRole('checkbox', { name: /company 1/i }).closest('ul');
+    expect(cardList?.className).not.toContain('max-h-44');
+    expect(cardList?.className).not.toContain('overflow-y-auto');
+    for (let i = 1; i <= 8; i += 1) {
+      expect(screen.getByRole('checkbox', { name: new RegExp(`company ${i}`, 'i') })).toBeInTheDocument();
+    }
+
+    await user.click(screen.getByRole('checkbox', { name: /company 1/i }));
+    const doingCol = screen.getByRole('region', { name: /^IN PROGRESS$/i });
+    expect(doingCol).toHaveTextContent('1/8');
+
+    // Inline step edit: Escape cancels, blank ignores, Enter saves
+    await user.click(screen.getByRole('button', { name: /edit step company 2/i }));
+    const inlineEdit = screen.getByLabelText('Edit step input for Company 2');
+    await user.clear(inlineEdit);
+    await user.type(inlineEdit, 'Cancelled{Escape}');
+    expect(screen.getByText('Company 2')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /edit step company 2/i }));
+    const blankEdit = screen.getByLabelText('Edit step input for Company 2');
+    await user.clear(blankEdit);
+    await user.click(screen.getByRole('button', { name: /save step/i }));
+    expect(screen.getByText('Company 2')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /edit step company 2/i }));
+    const validEdit = screen.getByLabelText('Edit step input for Company 2');
+    await user.clear(validEdit);
+    await user.type(validEdit, 'Elinnov Technologies{Enter}');
+    expect(screen.getByText('Elinnov Technologies')).toBeInTheDocument();
+
+    // Whole-card edit modal preserves checked state (1/9)
+    await user.click(screen.getByRole('button', { name: /edit ojt application/i }));
+    expect(screen.getByRole('dialog', { name: /edit task/i })).toBeInTheDocument();
+
+    const titleField = screen.getByLabelText('Edit task title');
+    await user.clear(titleField);
+    await user.type(titleField, 'OJT Applications');
+
+    const noteField = screen.getByLabelText('Edit task note');
+    await user.clear(noteField);
+    await user.type(noteField, 'Apply with MOA + resume');
+
+    await user.click(screen.getByRole('button', { name: /edit draft step company 3/i }));
+    const item3 = screen.getByLabelText('Checklist item 3');
+    expect(item3).toHaveFocus();
+    await user.clear(item3);
+    await user.type(item3, 'Ally Techno Grit');
+
+    await user.type(screen.getByLabelText('Add checklist step'), 'Company 9{Enter}');
+    await user.click(screen.getByRole('button', { name: /^save changes$/i }));
+
+    expect(doingCol).toHaveTextContent('OJT Applications');
+    expect(doingCol).toHaveTextContent('Apply with MOA + resume');
+    expect(doingCol).toHaveTextContent('1/9');
+    expect(screen.getByRole('checkbox', { name: /company 1/i })).toBeChecked();
+    expect(screen.getByText('Ally Techno Grit')).toBeInTheDocument();
+    expect(screen.getByText('Company 9')).toBeInTheDocument();
+  }, 15_000);
+
+  it('guards card deletion and settings climb reset with confirmation dialogs', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: /board/i }));
+    await user.click(screen.getByRole('button', { name: /^add$/i }));
+    await user.type(screen.getByLabelText('New task title'), 'Rainguard');
+    await user.type(screen.getByLabelText('Add checklist step'), 'Alerts{Enter}');
+    await user.type(screen.getByLabelText('Add checklist step'), 'Sensors{Enter}');
+    await user.click(screen.getByRole('button', { name: /^add task$/i }));
+
+    await user.click(screen.getByRole('button', { name: /delete rainguard/i }));
+    const deleteDialog = screen.getByRole('alertdialog', { name: /delete task/i });
+    expect(deleteDialog).toHaveTextContent(/rainguard/i);
+    expect(deleteDialog).toHaveTextContent(/2 checklist steps/i);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getByText('Rainguard')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /delete rainguard/i }));
+    await user.click(screen.getByRole('button', { name: /^delete$/i }));
+    expect(screen.queryByText('Rainguard')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /open settings/i }));
+    expect(screen.getByRole('dialog', { name: /general settings/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /reset current climb/i }));
+    expect(screen.getByRole('alertdialog', { name: /reset climb/i })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /general settings/i })).toBeInTheDocument();
   });
 });
