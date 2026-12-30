@@ -10,6 +10,7 @@ import type {
   AmbientChannel,
   AppSettings,
   KanbanColumn,
+  KanbanSubtask,
   KanbanTask,
   PersistedState,
   TimerPhase,
@@ -91,6 +92,24 @@ function sanitizeTimerSettings(raw: unknown): TimerSettings {
   };
 }
 
+function sanitizeSubtasks(raw: unknown): KanbanSubtask[] {
+  if (!Array.isArray(raw)) return [];
+  const result: KanbanSubtask[] = [];
+  raw.forEach((entry, idx) => {
+    if (typeof entry !== 'object' || entry === null) return;
+    const candidate = entry as Record<string, unknown>;
+    if (typeof candidate.title !== 'string') return;
+    const title = candidate.title.trim();
+    if (!title) return;
+    const id =
+      typeof candidate.id === 'string' && candidate.id.trim()
+        ? candidate.id
+        : `sub-legacy-${idx}-${Math.random().toString(36).slice(2, 6)}`;
+    result.push({ id, title, done: candidate.done === true });
+  });
+  return result;
+}
+
 function sanitizeKanbanTasks(raw: unknown): Record<string, KanbanTask> {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {};
   const result: Record<string, KanbanTask> = {};
@@ -110,6 +129,7 @@ function sanitizeKanbanTasks(raw: unknown): Record<string, KanbanTask> {
         typeof candidate.pomodoros === 'number' && candidate.pomodoros >= 0
           ? Math.floor(candidate.pomodoros)
           : 0,
+      subtasks: sanitizeSubtasks(candidate.subtasks),
       createdAt: typeof candidate.createdAt === 'number' ? candidate.createdAt : Date.now(),
       order: typeof candidate.order === 'number' ? candidate.order : 0,
     };

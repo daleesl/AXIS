@@ -58,12 +58,19 @@ export interface AscentSnapshot {
   isSummit: boolean;
 }
 
+export interface KanbanSubtask {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
 export interface KanbanTask {
   id: string;
   title: string;
   note: string;
   column: KanbanColumn;
   pomodoros: number;
+  subtasks: KanbanSubtask[];
   createdAt: number;
   order: number;
 }

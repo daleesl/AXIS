@@ -1,4 +1,13 @@
-import type { KanbanColumn, KanbanState, KanbanTask } from '../types';
+import type { KanbanColumn, KanbanState, KanbanSubtask, KanbanTask } from '../types';
+
+function nextOrderInColumn(state: KanbanState, column: KanbanColumn): number {
+  const existing = getTasksByColumn(state, column);
+  return existing.length === 0 ? 0 : Math.max(...existing.map((t) => t.order)) + 1;
+}
+
+function makeSubtaskId(nowMs: number, index: number): string {
+  return `sub-${nowMs}-${index}-${Math.random().toString(36).slice(2, 6)}`;
+}
 
 export function createInitialKanbanState(): KanbanState {
   return {
@@ -18,18 +27,26 @@ export function getTasksByColumn(state: KanbanState, column: KanbanColumn): Kanb
     .sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
 }
 
+export function getSubtaskProgress(task: KanbanTask): { done: number; total: number } {
+  const done = task.subtasks.filter((s) => s.done).length;
+  return { done, total: task.subtasks.length };
+}
+
 export function addTask(
   state: KanbanState,
-  input: { title: string; note?: string; column?: KanbanColumn },
+  input: { title: string; note?: string; column?: KanbanColumn; subtasks?: string[] },
   nowMs: number = Date.now(),
 ): KanbanState {
   const title = input.title.trim();
   if (!title) return state;
 
   const column = input.column ?? 'todo';
-  const existing = getTasksByColumn(state, column);
-  const nextOrder = existing.length === 0 ? 0 : Math.max(...existing.map((t) => t.order)) + 1;
+  const nextOrder = nextOrderInColumn(state, column);
   const id = `task-${nowMs}-${Math.random().toString(36).slice(2, 7)}`;
+  const subtasks: KanbanSubtask[] = (input.subtasks ?? [])
+    .map((raw) => raw.trim())
+    .filter(Boolean)
+    .map((subTitle, idx) => ({ id: makeSubtaskId(nowMs, idx), title: subTitle, done: false }));
 
   const task: KanbanTask = {
     id,
@@ -37,6 +54,7 @@ export function addTask(
     note: (input.note ?? '').trim(),
     column,
     pomodoros: 0,
+    subtasks,
     createdAt: nowMs,
     order: nextOrder,
   };
@@ -50,12 +68,96 @@ export function addTask(
   };
 }
 
+export function addSubtask(
+  state: KanbanState,
+  taskId: string,
+  rawTitle: string,
+  nowMs: number = Date.now(),
+): KanbanState {
+  const task = state.tasksById[taskId];
+  const title = rawTitle.trim();
+  if (!task || !title) return state;
+
+  const nextSubtask: KanbanSubtask = {
+    id: makeSubtaskId(nowMs, task.subtasks.length),
+    title,
+    done: false,
+  };
+  const nextColumn = task.column === 'done' ? 'doing' : task.column;
+  const nextOrder = nextColumn === task.column ? task.order : nextOrderInColumn(state, nextColumn);
+
+  return {
+    ...state,
+    tasksById: {
+      ...state.tasksById,
+      [taskId]: {
+        ...task,
+        column: nextColumn,
+        order: nextOrder,
+        subtasks: [...task.subtasks, nextSubtask],
+      },
+    },
+  };
+}
+
+export function toggleSubtask(state: KanbanState, taskId: string, subtaskId: string): KanbanState {
+  const task = state.tasksById[taskId];
+  if (!task || !task.subtasks.some((s) => s.id === subtaskId)) return state;
+
+  const nextSubtasks = task.subtasks.map((s) =>
+    s.id === subtaskId ? { ...s, done: !s.done } : s,
+  );
+  const doneCount = nextSubtasks.filter((s) => s.done).length;
+  const total = nextSubtasks.length;
+
+  let nextColumn = task.column;
+  if (total > 0 && doneCount === total) {
+    nextColumn = 'done';
+  } else if (doneCount > 0 && task.column === 'todo') {
+    nextColumn = 'doing';
+  } else if (task.column === 'done' && doneCount < total) {
+    nextColumn = 'doing';
+  }
+
+  const nextOrder = nextColumn === task.column ? task.order : nextOrderInColumn(state, nextColumn);
+  const nextActiveTaskId =
+    nextColumn === 'done' && state.activeTaskId === taskId ? null : state.activeTaskId;
+
+  return {
+    tasksById: {
+      ...state.tasksById,
+      [taskId]: {
+        ...task,
+        column: nextColumn,
+        order: nextOrder,
+        subtasks: nextSubtasks,
+      },
+    },
+    activeTaskId: nextActiveTaskId,
+  };
+}
+
+export function deleteSubtask(state: KanbanState, taskId: string, subtaskId: string): KanbanState {
+  const task = state.tasksById[taskId];
+  if (!task || !task.subtasks.some((s) => s.id === subtaskId)) return state;
+
+  return {
+    ...state,
+    tasksById: {
+      ...state.tasksById,
+      [taskId]: {
+        ...task,
+        subtasks: task.subtasks.filter((s) => s.id !== subtaskId),
+      },
+    },
+  };
+}
+
 export function moveTask(state: KanbanState, taskId: string, column: KanbanColumn): KanbanState {
   const task = state.tasksById[taskId];
   if (!task || task.column === column) return state;
 
-  const target = getTasksByColumn(state, column);
-  const nextOrder = target.length === 0 ? 0 : Math.max(...target.map((t) => t.order)) + 1;
+  const nextOrder = nextOrderInColumn(state, column);
 
   return {
     ...state,
