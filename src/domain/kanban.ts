@@ -137,6 +137,82 @@ export function toggleSubtask(state: KanbanState, taskId: string, subtaskId: str
   };
 }
 
+export function updateTask(
+  state: KanbanState,
+  taskId: string,
+  patch: {
+    title: string;
+    note?: string;
+    subtasks?: Array<{ id?: string; title: string; done?: boolean }>;
+  },
+  nowMs: number = Date.now(),
+): KanbanState {
+  const task = state.tasksById[taskId];
+  const title = patch.title.trim();
+  if (!task || !title) return state;
+
+  let nextSubtasks = task.subtasks;
+  if (patch.subtasks !== undefined) {
+    const existingById = new Map(task.subtasks.map((s) => [s.id, s]));
+    nextSubtasks = patch.subtasks
+      .map((entry, idx) => {
+        const subTitle = entry.title.trim();
+        if (!subTitle) return null;
+        const existing = entry.id ? existingById.get(entry.id) : undefined;
+        if (existing) {
+          return { id: existing.id, title: subTitle, done: existing.done };
+        }
+        return {
+          id: makeSubtaskId(nowMs, idx),
+          title: subTitle,
+          done: Boolean(entry.done),
+        };
+      })
+      .filter((item): item is KanbanSubtask => item !== null);
+  }
+
+  const nextColumn =
+    task.column === 'done' && nextSubtasks.some((s) => !s.done) ? 'doing' : task.column;
+  const nextOrder = nextColumn === task.column ? task.order : nextOrderInColumn(state, nextColumn);
+
+  return {
+    ...state,
+    tasksById: {
+      ...state.tasksById,
+      [taskId]: {
+        ...task,
+        title,
+        note: patch.note !== undefined ? patch.note.trim() : task.note,
+        column: nextColumn,
+        order: nextOrder,
+        subtasks: nextSubtasks,
+      },
+    },
+  };
+}
+
+export function updateSubtask(
+  state: KanbanState,
+  taskId: string,
+  subtaskId: string,
+  rawTitle: string,
+): KanbanState {
+  const task = state.tasksById[taskId];
+  const title = rawTitle.trim();
+  if (!task || !title || !task.subtasks.some((s) => s.id === subtaskId)) return state;
+
+  return {
+    ...state,
+    tasksById: {
+      ...state.tasksById,
+      [taskId]: {
+        ...task,
+        subtasks: task.subtasks.map((s) => (s.id === subtaskId ? { ...s, title } : s)),
+      },
+    },
+  };
+}
+
 export function deleteSubtask(state: KanbanState, taskId: string, subtaskId: string): KanbanState {
   const task = state.tasksById[taskId];
   if (!task || !task.subtasks.some((s) => s.id === subtaskId)) return state;

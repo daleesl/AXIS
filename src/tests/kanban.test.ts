@@ -12,6 +12,8 @@ import {
   lockInTask,
   moveTask,
   toggleSubtask,
+  updateSubtask,
+  updateTask,
 } from '../domain/kanban';
 
 describe('kanban domain', () => {
@@ -146,5 +148,122 @@ describe('kanban domain', () => {
     state = deleteSubtask(state, taskId, sub1.id);
     expect(state.tasksById[taskId].column).toBe('doing');
     expect(state.tasksById[taskId].subtasks).toEqual([]);
+  });
+
+  it('updates task title, note, and subtasks while preserving ids, done states, and metadata', () => {
+    let state = addTask(
+      createInitialKanbanState(),
+      { title: 'OJT Application', note: 'Initial note', subtasks: ['Xurpass', 'Elinnov', 'Drop me'] },
+      100,
+    );
+    const taskId = Object.keys(state.tasksById)[0];
+    const [sub1, sub2] = state.tasksById[taskId].subtasks;
+    state = lockInTask(state, taskId);
+    state = incrementActiveTaskPomodoro(state);
+    state = toggleSubtask(state, taskId, sub1.id);
+    const originalCreatedAt = state.tasksById[taskId].createdAt;
+    const originalOrder = state.tasksById[taskId].order;
+
+    expect(updateTask(state, taskId, { title: '   ' }, 200)).toBe(state);
+
+    state = updateTask(
+      state,
+      taskId,
+      {
+        title: '  OJT Applications  ',
+        note: '  Apply with MOA  ',
+        subtasks: [
+          { id: sub1.id, title: '  Xurpass PH  ', done: false },
+          { id: sub2.id, title: 'Elinnov Technologies' },
+          { title: '   ' },
+          { title: '  Pixel 8  ' },
+        ],
+      },
+      200,
+    );
+
+    const updated = state.tasksById[taskId];
+    expect(updated.title).toBe('OJT Applications');
+    expect(updated.note).toBe('Apply with MOA');
+    expect(updated.pomodoros).toBe(1);
+    expect(updated.createdAt).toBe(originalCreatedAt);
+    expect(updated.order).toBe(originalOrder);
+    expect(state.activeTaskId).toBe(taskId);
+    expect(updated.subtasks.map((s) => ({ title: s.title, done: s.done }))).toEqual([
+      { title: 'Xurpass PH', done: true },
+      { title: 'Elinnov Technologies', done: false },
+      { title: 'Pixel 8', done: false },
+    ]);
+    expect(updated.subtasks[0].id).toBe(sub1.id);
+    expect(updated.subtasks[1].id).toBe(sub2.id);
+  });
+
+  it('reopens done cards when updateTask introduces an unchecked step and never forces done on delete', () => {
+    let state = addTask(
+      createInitialKanbanState(),
+      { title: 'OJT', subtasks: ['Xurpass', 'Elinnov'] },
+      100,
+    );
+    const taskId = Object.keys(state.tasksById)[0];
+    const [sub1, sub2] = state.tasksById[taskId].subtasks;
+
+    state = toggleSubtask(state, taskId, sub1.id);
+    state = toggleSubtask(state, taskId, sub2.id);
+    expect(state.tasksById[taskId].column).toBe('done');
+
+    state = updateTask(
+      state,
+      taskId,
+      {
+        title: 'OJT',
+        subtasks: [
+          { id: sub1.id, title: 'Xurpass' },
+          { id: sub2.id, title: 'Elinnov' },
+          { title: 'Ally Techno' },
+        ],
+      },
+      200,
+    );
+    expect(state.tasksById[taskId].column).toBe('doing');
+
+    // Removing the only unchecked item via updateTask does not force-move to done
+    state = updateTask(
+      state,
+      taskId,
+      {
+        title: 'OJT',
+        subtasks: [
+          { id: sub1.id, title: 'Xurpass' },
+          { id: sub2.id, title: 'Elinnov' },
+        ],
+      },
+      300,
+    );
+    expect(state.tasksById[taskId].column).toBe('doing');
+  });
+
+  it('updates a single subtask title and ignores blank or missing targets', () => {
+    let state = addTask(
+      createInitialKanbanState(),
+      { title: 'OJT', subtasks: ['Xurpass'] },
+      100,
+    );
+    const taskId = Object.keys(state.tasksById)[0];
+    const [sub1] = state.tasksById[taskId].subtasks;
+    state = toggleSubtask(state, taskId, sub1.id);
+    state = moveTask(state, taskId, 'doing');
+
+    expect(updateSubtask(state, taskId, sub1.id, '   ')).toBe(state);
+    expect(updateSubtask(state, 'missing', sub1.id, 'New')).toBe(state);
+    expect(updateSubtask(state, taskId, 'missing', 'New')).toBe(state);
+
+    state = updateSubtask(state, taskId, sub1.id, '  Xurpass Inc.  ');
+    expect(state.tasksById[taskId].subtasks[0]).toEqual({
+      id: sub1.id,
+      title: 'Xurpass Inc.',
+      done: true,
+    });
+    expect(state.tasksById[taskId].column).toBe('doing');
+    expect(state.tasksById[taskId].pomodoros).toBe(0);
   });
 });
