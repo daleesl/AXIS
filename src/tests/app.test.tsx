@@ -52,9 +52,13 @@ describe('AXIS app integration', () => {
     expect(screen.getByRole('button', { name: /LOCKED IN · 45M/i })).toBeInTheDocument();
   });
 
-  it('supports Kanban task add, one-click Lock In, and increments Pomodoros on Focus finish', async () => {
+  it('supports standalone Kanban task add/move and standalone Lock-In timer intention', async () => {
     const user = userEvent.setup();
     render(<App />);
+
+    const intentionInput = screen.getByLabelText('Current intention');
+    expect(intentionInput).toHaveAttribute('placeholder', 'What are you locking in on?');
+    await user.type(intentionInput, 'Deep work block');
 
     await user.click(screen.getByRole('button', { name: /board/i }));
     expect(screen.queryByLabelText('New task title')).not.toBeInTheDocument();
@@ -67,19 +71,36 @@ describe('AXIS app integration', () => {
     await user.click(screen.getByRole('button', { name: /^add task$/i }));
 
     expect(screen.queryByRole('dialog', { name: /add task/i })).not.toBeInTheDocument();
-    expect(screen.getByText('Draft API contract')).toBeInTheDocument();
-    expect(screen.getByText('Outline endpoints')).toBeInTheDocument();
+    const todoCol = screen.getByRole('region', { name: /^TO DO$/i });
+    const doingCol = screen.getByRole('region', { name: /^IN PROGRESS$/i });
+    const doneCol = screen.getByRole('region', { name: /^DONE$/i });
 
-    await user.click(screen.getByRole('button', { name: /^lock in$/i }));
-    expect(screen.getByRole('timer')).toBeInTheDocument();
-    expect(screen.getByText('Draft API contract')).toBeInTheDocument();
+    expect(todoCol).toHaveTextContent('Draft API contract');
+    expect(todoCol).toHaveTextContent('Outline endpoints');
+    expect(screen.queryByRole('button', { name: /^lock in$/i })).not.toBeInTheDocument();
+    expect(screen.queryByText('0P')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /move draft api contract left/i })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /move draft api contract right/i }));
+    expect(doingCol).toHaveTextContent('Draft API contract');
+    expect(screen.getByRole('button', { name: /move draft api contract left/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /move draft api contract right/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /move draft api contract right/i }));
+    expect(doneCol).toHaveTextContent('Draft API contract');
+    expect(screen.queryByRole('button', { name: /move draft api contract right/i })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /lock-in/i }));
+    expect(screen.getByLabelText('Current intention')).toHaveValue('Deep work block');
+    expect(screen.queryByRole('button', { name: /toggle active task checklist/i })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /complete and skip to next phase/i }));
     expect(screen.getByText(/RESTING AT 5TH STATION/i)).toBeInTheDocument();
     expect(screen.getByRole('img', { name: /mount fuji ascent route map/i })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /lock-in/i }));
-    expect(screen.getByText('1P')).toBeInTheDocument();
+    expect(screen.getByLabelText('Current intention')).toHaveValue('Deep work block');
+    expect(screen.queryByText('1P')).not.toBeInTheDocument();
   });
 
   it('respects Auto-Reveal on Break disabled setting', async () => {
@@ -287,7 +308,7 @@ describe('AXIS app integration', () => {
     expect(screen.getByRole('status')).toHaveTextContent(/chrome or edge/i);
   });
 
-  it('supports creating tasks with subtasks, inline add/remove, auto-move, and Lock-In checklist sync', async () => {
+  it('supports creating tasks with subtasks, inline add/remove, and auto-move without Lock-In coupling', async () => {
     const user = userEvent.setup();
     render(<App />);
 
@@ -305,9 +326,11 @@ describe('AXIS app integration', () => {
 
     const todoCol = screen.getByRole('region', { name: /^TO DO$/i });
     const doingCol = screen.getByRole('region', { name: /^IN PROGRESS$/i });
+    const doneCol = screen.getByRole('region', { name: /^DONE$/i });
 
     expect(todoCol).toHaveTextContent('Tingi');
     expect(todoCol).toHaveTextContent('0/2');
+    expect(screen.queryByRole('button', { name: /^lock in$/i })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('checkbox', { name: /do the receipt scanner/i }));
     expect(doingCol).toHaveTextContent('Tingi');
@@ -326,19 +349,13 @@ describe('AXIS app integration', () => {
     await user.click(screen.getByRole('button', { name: /^delete$/i }));
     expect(doingCol).toHaveTextContent('1/2');
 
-    await user.click(screen.getByRole('button', { name: /^lock in$/i }));
-    const checklistToggle = screen.getByRole('button', { name: /toggle active task checklist/i });
-    expect(checklistToggle).toHaveTextContent('1/2');
-
-    await user.click(checklistToggle);
     await user.click(screen.getByRole('checkbox', { name: /do the debt tab/i }));
-    expect(screen.queryByRole('button', { name: /toggle active task checklist/i })).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Current intention')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /board/i }));
-    const doneCol = screen.getByRole('region', { name: /^DONE$/i });
     expect(doneCol).toHaveTextContent('Tingi');
     expect(doneCol).toHaveTextContent('2/2');
+
+    await user.click(screen.getByRole('button', { name: /lock-in/i }));
+    expect(screen.queryByRole('button', { name: /toggle active task checklist/i })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Current intention')).toBeInTheDocument();
   });
 
   it('displays 8+ subtasks without internal height clipping and supports inline and modal editing', async () => {
@@ -447,5 +464,104 @@ describe('AXIS app integration', () => {
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: /general settings/i })).toBeInTheDocument();
+  });
+
+  it('archives DONE cards (single and bulk), expands minimized cards in ArchiveDrawer, restores, and confirms permanent deletes', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: /board/i }));
+
+    // Add Portfolio Update with note and 2 checklist steps
+    await user.click(screen.getByRole('button', { name: /^add$/i }));
+    await user.type(screen.getByLabelText('New task title'), 'Portfolio Update');
+    await user.type(screen.getByLabelText('Optional task note'), 'Connect hosted AXIS site');
+    const stepInput = screen.getByLabelText('Add checklist step');
+    await user.type(stepInput, 'Deploy build{Enter}');
+    await user.type(stepInput, 'Update link{Enter}');
+    await user.click(screen.getByRole('button', { name: /^add task$/i }));
+
+    // Add flat task Cleanup
+    await user.click(screen.getByRole('button', { name: /^add$/i }));
+    await user.type(screen.getByLabelText('New task title'), 'Cleanup');
+    await user.click(screen.getByRole('button', { name: /^add task$/i }));
+
+    // Move both tasks to DONE and check split arrows
+    expect(
+      screen.queryByRole('button', { name: /move portfolio update left/i }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /move portfolio update right/i }));
+    expect(screen.getByRole('button', { name: /move portfolio update left/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /move portfolio update right/i }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /move portfolio update right/i }));
+
+    await user.click(screen.getByRole('button', { name: /move cleanup right/i }));
+    await user.click(screen.getByRole('button', { name: /move cleanup right/i }));
+
+    const doneCol = screen.getByRole('region', { name: /^DONE$/i });
+    expect(doneCol).toHaveTextContent('Portfolio Update');
+    expect(doneCol).toHaveTextContent('Cleanup');
+    expect(
+      screen.queryByRole('button', { name: /move portfolio update right/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /archive portfolio update/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /archive all done tasks/i })).toBeInTheDocument();
+
+    // Archive Portfolio Update in 1 click (reversible, no confirmation dialog)
+    await user.click(screen.getByRole('button', { name: /archive portfolio update/i }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(doneCol).not.toHaveTextContent('Portfolio Update');
+    expect(doneCol).toHaveTextContent('Cleanup');
+    expect(screen.getByRole('button', { name: /open archive \(1\)/i })).toBeInTheDocument();
+
+    // Bulk archive remaining DONE tasks
+    await user.click(screen.getByRole('button', { name: /archive all done tasks/i }));
+    expect(doneCol).not.toHaveTextContent('Cleanup');
+    expect(
+      screen.queryByRole('button', { name: /archive all done tasks/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /open archive \(2\)/i })).toBeInTheDocument();
+
+    // Open Archive drawer and verify minimized cards
+    await user.click(screen.getByRole('button', { name: /open archive \(2\)/i }));
+    const drawer = screen.getByRole('dialog', { name: /archived tasks/i });
+    expect(drawer).toHaveTextContent('Portfolio Update');
+    expect(drawer).toHaveTextContent('Cleanup');
+
+    const portfolioSummary = screen.getByRole('button', { name: /portfolio update/i });
+    expect(portfolioSummary).toHaveAttribute('aria-expanded', 'false');
+    expect(drawer).not.toHaveTextContent('Deploy build');
+
+    // Expand card to view full note, steps, Restore, and Delete
+    await user.click(portfolioSummary);
+    expect(portfolioSummary).toHaveAttribute('aria-expanded', 'true');
+    expect(drawer).toHaveTextContent('Connect hosted AXIS site');
+    expect(drawer).toHaveTextContent('Deploy build');
+    expect(drawer).toHaveTextContent('Update link');
+
+    // Delete archived task opens ConfirmDialog; Escape closes only ConfirmDialog
+    await user.click(screen.getByRole('button', { name: /delete archived task portfolio update/i }));
+    const deleteDialog = screen.getByRole('alertdialog', { name: /delete task/i });
+    expect(deleteDialog).toHaveTextContent(/portfolio update/i);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /archived tasks/i })).toBeInTheDocument();
+    expect(drawer).toHaveTextContent('Portfolio Update');
+
+    // Restore returns card to DONE and decrements archive count
+    await user.click(screen.getByRole('button', { name: /restore portfolio update/i }));
+    expect(doneCol).toHaveTextContent('Portfolio Update');
+    expect(drawer).not.toHaveTextContent('Portfolio Update');
+    expect(screen.getByRole('button', { name: /open archive \(1\)/i })).toBeInTheDocument();
+
+    // Clear all archived tasks opens ConfirmDialog naming count
+    await user.click(screen.getByRole('button', { name: /clear all archived tasks/i }));
+    const clearDialog = screen.getByRole('alertdialog', { name: /clear archive/i });
+    expect(clearDialog).toHaveTextContent(/1 archived task/i);
+    await user.click(screen.getByRole('button', { name: /^clear all$/i }));
+    expect(drawer).not.toHaveTextContent('Cleanup');
+    expect(drawer).toHaveTextContent(/archived tasks appear here/i);
   });
 });

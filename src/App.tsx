@@ -12,12 +12,14 @@ import { computeAscentSnapshot, recordCompletedFocus, resetCurrentClimb } from '
 import {
   addSubtask,
   addTask,
+  archiveDoneTasks,
+  archiveTask,
+  clearArchivedTasks,
   deleteSubtask,
   deleteTask,
-  getActiveTask,
-  incrementActiveTaskPomodoro,
-  lockInTask,
+  getArchivedTasks,
   moveTask,
+  restoreTask,
   toggleSubtask,
   updateSubtask,
   updateTask,
@@ -260,7 +262,6 @@ export default function App() {
       : prev.timer.phase === 'longBreak'
         ? resetCurrentClimb(prev.ascent)
         : prev.ascent;
-    const nextKanban = wasFocus ? incrementActiveTaskPomodoro(prev.kanban) : prev.kanban;
 
     ambientRef.current?.playPhaseChime();
     if (wasFocus && prev.settings.autoRevealOnBreak) {
@@ -270,7 +271,6 @@ export default function App() {
       ...prev,
       timer: { ...nextTimer, completedFocusInCycle: nextAscent.completedFocusInCycle },
       ascent: nextAscent,
-      kanban: nextKanban,
     };
   }, []);
 
@@ -322,8 +322,9 @@ export default function App() {
     phaseProgress,
     phase: state.timer.phase,
   });
-  const activeTask = getActiveTask(state.kanban);
-  const openTasksCount = Object.values(state.kanban.tasksById).filter((t) => t.column !== 'done').length;
+  const openTasksCount = Object.values(state.kanban.tasksById).filter(
+    (t) => t.archivedAt === null && t.column !== 'done',
+  ).length;
 
   useEffect(() => {
     document.title =
@@ -764,24 +765,42 @@ export default function App() {
     });
   }, []);
 
-  const handleLockInTask = useCallback((taskId: string) => {
+  const handleArchiveTask = useCallback((taskId: string) => {
     setState((prev) => ({
       ...prev,
-      kanban: lockInTask(prev.kanban, taskId),
+      kanban: archiveTask(prev.kanban, taskId),
     }));
-    setView('lock-in');
   }, []);
 
-  const handleCompleteActiveTask = useCallback(() => {
-    if (!activeTask) return;
+  const handleArchiveDoneTasks = useCallback(() => {
     setState((prev) => ({
       ...prev,
-      kanban: {
-        ...moveTask(prev.kanban, activeTask.id, 'done'),
-        activeTaskId: null,
-      },
+      kanban: archiveDoneTasks(prev.kanban),
     }));
-  }, [activeTask]);
+  }, []);
+
+  const handleRestoreTask = useCallback((taskId: string) => {
+    setState((prev) => ({
+      ...prev,
+      kanban: restoreTask(prev.kanban, taskId),
+    }));
+  }, []);
+
+  const handleClearArchive = useCallback(() => {
+    const count = getArchivedTasks(latestStateRef.current.kanban).length;
+    if (count === 0) return;
+    setPendingConfirm({
+      title: 'CLEAR ARCHIVE',
+      message: `Permanently delete all ${count} archived ${count === 1 ? 'task' : 'tasks'}? This cannot be undone.`,
+      confirmLabel: 'CLEAR ALL',
+      onConfirm: () => {
+        setState((prev) => ({
+          ...prev,
+          kanban: clearArchivedTasks(prev.kanban),
+        }));
+      },
+    });
+  }, []);
 
   useEffect(() => {
     updateMediaSession({
@@ -918,7 +937,6 @@ export default function App() {
           minutes={clock.minutes}
           seconds={clock.seconds}
           intention={state.intention}
-          activeTask={activeTask}
           musicProps={musicProps}
           onStartPause={handleToggleTimer}
           onReset={handleResetTimer}
@@ -926,9 +944,6 @@ export default function App() {
           onSelectPhase={handleSelectPhase}
           onUpdateTimerSettings={handleUpdateTimerSettings}
           onIntentionChange={(intention) => setState((prev) => ({ ...prev, intention }))}
-          onCompleteActiveTask={handleCompleteActiveTask}
-          onToggleSubtask={handleToggleSubtask}
-          onOpenBoard={() => setView('board')}
         />
       )}
 
@@ -963,7 +978,10 @@ export default function App() {
           onDeleteSubtask={handleDeleteSubtask}
           onMoveTask={handleMoveTask}
           onDeleteTask={handleDeleteTask}
-          onLockInTask={handleLockInTask}
+          onArchiveTask={handleArchiveTask}
+          onArchiveDoneTasks={handleArchiveDoneTasks}
+          onRestoreTask={handleRestoreTask}
+          onClearArchive={handleClearArchive}
         />
       )}
 
@@ -1030,7 +1048,7 @@ export default function App() {
             minutes={clock.minutes}
             seconds={clock.seconds}
             timerRunning={state.timer.status === 'running'}
-            intention={activeTask ? activeTask.title : state.intention}
+            intention={state.intention}
             altitudeMeters={ascentSnapshot.altitudeMeters}
             track={activeTrack}
             isMusicPlaying={isMusicPlaying}
