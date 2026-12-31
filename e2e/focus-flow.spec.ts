@@ -1,10 +1,14 @@
 import { expect, test } from '@playwright/test';
+import fs from 'node:fs';
 import path from 'node:path';
 
 const SHOT_DIR =
-  'C:/Users/dalea/.gemini/antigravity-cli/brain/b4ef0006-f96e-4578-9ac3-6d20c1cc0dea/scratch';
+  'C:/Users/dalea/.gemini/antigravity-cli/brain/cc785219-9ab3-4fe8-bfac-9b3a3306b632/scratch';
+fs.mkdirSync(SHOT_DIR, { recursive: true });
 
-test('AXIS full focus, ascent map, kanban, audio, and light/dark flow', async ({ page }) => {
+test('AXIS full focus, ascent map, standalone kanban, audio, and light/dark flow', async ({
+  page,
+}) => {
   const errors: string[] = [];
   const failedLocalRequests: string[] = [];
 
@@ -28,21 +32,29 @@ test('AXIS full focus, ascent map, kanban, audio, and light/dark flow', async ({
   await page.waitForLoadState('networkidle');
 
   await expect(page.getByRole('timer', { name: '25:00' })).toBeVisible();
+  const intentionInput = page.getByLabel('Current intention');
+  await expect(intentionInput).toHaveAttribute('placeholder', 'What are you locking in on?');
+  await intentionInput.fill('Ship AXIS v1.3');
   await page.screenshot({ path: path.join(SHOT_DIR, 'axis-lockin-light.png') });
 
-  // Kanban add -> Lock In
+  // Standalone Kanban add & move with split arrows
   await page.getByRole('button', { name: /board/i }).click();
+  await page.getByRole('button', { name: /^add$/i }).click();
   await page.getByLabel('New task title').fill('Ship AXIS v1');
-  await page.getByLabel('Optional task note or link').fill('Review Fuji trail alignment');
+  await page.getByLabel('Optional task note').fill('Review Fuji trail alignment');
+  await page.getByRole('button', { name: /^add task$/i }).click();
+
   await page.getByRole('button', { name: /^add$/i }).click();
   await page.getByLabel('New task title').fill('Record ambient rain loop');
-  await page.getByRole('button', { name: /^add$/i }).click();
-  await page.screenshot({ path: path.join(SHOT_DIR, 'axis-board-light.png') });
+  await page.getByRole('button', { name: /^add task$/i }).click();
 
-  await page.getByRole('button', { name: /^lock in$/i }).first().click();
-  await expect(page.getByText('Ship AXIS v1')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^lock in$/i })).toHaveCount(0);
+  await page.getByRole('button', { name: /move ship axis v1 right/i }).click();
+  await expect(page.getByRole('region', { name: /^IN PROGRESS$/i })).toContainText('Ship AXIS v1');
 
-  // Advance one Focus session -> auto-reveals Fuji Map at 5th Station Break
+  // Return to standalone Lock-In -> advance Focus session -> auto-reveals Fuji Map at 5th Station
+  await page.getByRole('button', { name: /lock-in/i }).click();
+  await expect(page.getByLabel('Current intention')).toHaveValue('Ship AXIS v1.3');
   await page.getByRole('button', { name: /complete and skip to next phase/i }).click();
   await expect(page.getByText('RESTING AT 5TH STATION')).toBeVisible();
   await page.waitForTimeout(700);
@@ -54,8 +66,11 @@ test('AXIS full focus, ascent map, kanban, audio, and light/dark flow', async ({
   expect(lightMapLoaded).toBe(true);
   await page.screenshot({ path: path.join(SHOT_DIR, 'axis-map-light.png') });
 
-  // Switch to Dark Mode and inspect both Map + Lock-In
-  await page.getByRole('button', { name: /switch to dark theme/i }).click();
+  // Switch to Dark Mode via General Settings
+  await page.getByRole('button', { name: /open settings/i }).click();
+  await page.getByRole('button', { name: /^dark$/i }).click();
+  await page.getByRole('button', { name: /^done$/i }).click();
+
   const darkMapLoaded = await page.evaluate(async () => {
     const res = await fetch('/maps/fuji-dark.png');
     return res.ok;
@@ -68,7 +83,7 @@ test('AXIS full focus, ascent map, kanban, audio, and light/dark flow', async ({
   await page.getByRole('button', { name: /lock-in/i }).click();
   await page.screenshot({ path: path.join(SHOT_DIR, 'axis-lockin-dark.png') });
 
-  // Open Audio Drawer and verify Rain slider + YouTube RD stripping notice
+  // Open Audio Drawer and verify YouTube RD stripping notice
   await page.getByRole('button', { name: /open audio mixer/i }).click();
   await page.getByLabel('YouTube URL').fill(
     'https://www.youtube.com/watch?v=hS41EWTXtkE&list=RDhS41EWTXtkE&start_radio=1&t=3522s',
@@ -78,7 +93,9 @@ test('AXIS full focus, ascent map, kanban, audio, and light/dark flow', async ({
   await page.getByRole('button', { name: /close audio drawer/i }).click();
 
   // Mobile layout check (390x844 Light)
-  await page.getByRole('button', { name: /switch to light theme/i }).click();
+  await page.getByRole('button', { name: /open settings/i }).click();
+  await page.getByRole('button', { name: /^light$/i }).click();
+  await page.getByRole('button', { name: /^done$/i }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(250);
   await page.screenshot({ path: path.join(SHOT_DIR, 'axis-mobile-light.png') });

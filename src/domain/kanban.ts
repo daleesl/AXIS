@@ -12,19 +12,19 @@ function makeSubtaskId(nowMs: number, index: number): string {
 export function createInitialKanbanState(): KanbanState {
   return {
     tasksById: {},
-    activeTaskId: null,
   };
-}
-
-export function getActiveTask(state: KanbanState): KanbanTask | null {
-  if (!state.activeTaskId) return null;
-  return state.tasksById[state.activeTaskId] ?? null;
 }
 
 export function getTasksByColumn(state: KanbanState, column: KanbanColumn): KanbanTask[] {
   return Object.values(state.tasksById)
-    .filter((task) => task.column === column)
+    .filter((task) => task.archivedAt === null && task.column === column)
     .sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
+}
+
+export function getArchivedTasks(state: KanbanState): KanbanTask[] {
+  return Object.values(state.tasksById)
+    .filter((task) => task.archivedAt !== null)
+    .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0) || b.order - a.order || b.createdAt - a.createdAt);
 }
 
 export function getSubtaskProgress(task: KanbanTask): { done: number; total: number } {
@@ -53,10 +53,10 @@ export function addTask(
     title,
     note: (input.note ?? '').trim(),
     column,
-    pomodoros: 0,
     subtasks,
     createdAt: nowMs,
     order: nextOrder,
+    archivedAt: null,
   };
 
   return {
@@ -120,8 +120,6 @@ export function toggleSubtask(state: KanbanState, taskId: string, subtaskId: str
   }
 
   const nextOrder = nextColumn === task.column ? task.order : nextOrderInColumn(state, nextColumn);
-  const nextActiveTaskId =
-    nextColumn === 'done' && state.activeTaskId === taskId ? null : state.activeTaskId;
 
   return {
     tasksById: {
@@ -133,7 +131,6 @@ export function toggleSubtask(state: KanbanState, taskId: string, subtaskId: str
         subtasks: nextSubtasks,
       },
     },
-    activeTaskId: nextActiveTaskId,
   };
 }
 
@@ -244,32 +241,68 @@ export function moveTask(state: KanbanState, taskId: string, column: KanbanColum
   };
 }
 
-export function lockInTask(state: KanbanState, taskId: string): KanbanState {
+export function archiveTask(
+  state: KanbanState,
+  taskId: string,
+  nowMs: number = Date.now(),
+): KanbanState {
   const task = state.tasksById[taskId];
-  if (!task) return state;
-
-  const moved = task.column === 'doing' ? state : moveTask(state, taskId, 'doing');
-  return {
-    ...moved,
-    activeTaskId: taskId,
-  };
-}
-
-export function clearActiveTask(state: KanbanState): KanbanState {
-  if (state.activeTaskId === null) return state;
-  return { ...state, activeTaskId: null };
-}
-
-export function incrementActiveTaskPomodoro(state: KanbanState): KanbanState {
-  const active = getActiveTask(state);
-  if (!active) return state;
+  if (!task || task.archivedAt !== null) return state;
 
   return {
     ...state,
     tasksById: {
       ...state.tasksById,
-      [active.id]: { ...active, pomodoros: active.pomodoros + 1 },
+      [taskId]: { ...task, archivedAt: nowMs },
     },
+  };
+}
+
+export function archiveDoneTasks(state: KanbanState, nowMs: number = Date.now()): KanbanState {
+  const doneIds = Object.values(state.tasksById)
+    .filter((task) => task.column === 'done' && task.archivedAt === null)
+    .map((task) => task.id);
+  if (doneIds.length === 0) return state;
+
+  const nextTasks = { ...state.tasksById };
+  for (const id of doneIds) {
+    nextTasks[id] = { ...nextTasks[id], archivedAt: nowMs };
+  }
+
+  return {
+    ...state,
+    tasksById: nextTasks,
+  };
+}
+
+export function restoreTask(state: KanbanState, taskId: string): KanbanState {
+  const task = state.tasksById[taskId];
+  if (!task || task.archivedAt === null) return state;
+
+  const nextOrder = nextOrderInColumn(state, task.column);
+  return {
+    ...state,
+    tasksById: {
+      ...state.tasksById,
+      [taskId]: { ...task, archivedAt: null, order: nextOrder },
+    },
+  };
+}
+
+export function clearArchivedTasks(state: KanbanState): KanbanState {
+  const archivedIds = Object.values(state.tasksById)
+    .filter((task) => task.archivedAt !== null)
+    .map((task) => task.id);
+  if (archivedIds.length === 0) return state;
+
+  const nextTasks = { ...state.tasksById };
+  for (const id of archivedIds) {
+    delete nextTasks[id];
+  }
+
+  return {
+    ...state,
+    tasksById: nextTasks,
   };
 }
 
@@ -281,6 +314,5 @@ export function deleteTask(state: KanbanState, taskId: string): KanbanState {
 
   return {
     tasksById: nextTasks,
-    activeTaskId: state.activeTaskId === taskId ? null : state.activeTaskId,
   };
 }

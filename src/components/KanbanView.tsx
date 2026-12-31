@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, ArrowRight, Check, Pencil, Play, Plus, Trash2, X } from 'lucide-react';
-import { getSubtaskProgress, getTasksByColumn } from '../domain/kanban';
+import { Archive, ArrowLeft, ArrowRight, Check, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { getArchivedTasks, getSubtaskProgress, getTasksByColumn } from '../domain/kanban';
 import type { KanbanColumn, KanbanState, KanbanTask } from '../types';
+import { ArchiveDrawer } from './ArchiveDrawer';
 
 interface DraftSubtask {
   key: string;
@@ -29,7 +30,10 @@ interface KanbanViewProps {
   onDeleteSubtask: (taskId: string, subtaskId: string) => void;
   onMoveTask: (taskId: string, column: KanbanColumn) => void;
   onDeleteTask: (taskId: string) => void;
-  onLockInTask: (taskId: string) => void;
+  onArchiveTask: (taskId: string) => void;
+  onArchiveDoneTasks: () => void;
+  onRestoreTask: (taskId: string) => void;
+  onClearArchive: () => void;
 }
 
 const COLUMNS: Array<{ id: KanbanColumn; label: string; prev?: KanbanColumn; next?: KanbanColumn }> = [
@@ -50,9 +54,13 @@ export function KanbanView({
   onDeleteSubtask,
   onMoveTask,
   onDeleteTask,
-  onLockInTask,
+  onArchiveTask,
+  onArchiveDoneTasks,
+  onRestoreTask,
+  onClearArchive,
 }: KanbanViewProps) {
   const [modalOpen, setModalOpen] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
@@ -184,6 +192,8 @@ export function KanbanView({
     closeModal();
   };
 
+  const archivedTasks = getArchivedTasks(kanban);
+
   return (
     <>
       <main
@@ -195,18 +205,35 @@ export function KanbanView({
               TASK BOARD
             </h1>
             <p className="mt-1 text-xs text-[var(--ink-muted)]">
-              Add tasks, drag across columns, or press Lock In to focus.
+              Add tasks, check off steps, or drag across columns.
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={openAddModal}
-            className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full bg-[var(--invert-bg)] px-4 text-[11px] font-semibold tracking-[0.14em] text-[var(--invert-ink)] transition-opacity hover:opacity-85"
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>ADD</span>
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setArchiveOpen(true)}
+              aria-label={`Open archive (${archivedTasks.length})`}
+              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[var(--line-strong)] bg-[var(--surface)] px-3.5 text-[11px] font-semibold tracking-[0.12em] text-[var(--ink)] transition-colors hover:border-[var(--ink)]"
+            >
+              <Archive className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>ARCHIVE</span>
+              {archivedTasks.length > 0 && (
+                <span className="font-dot text-xs leading-none text-[var(--ink-muted)]">
+                  {archivedTasks.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={openAddModal}
+              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full bg-[var(--invert-bg)] px-4 text-[11px] font-semibold tracking-[0.14em] text-[var(--invert-ink)] transition-opacity hover:opacity-85"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>ADD</span>
+            </button>
+          </div>
         </div>
 
       <div className="grid flex-1 grid-cols-1 gap-4 md:grid-cols-3">
@@ -235,13 +262,25 @@ export function KanbanView({
                 isOver ? 'border-[var(--ink)]' : 'border-[var(--line)]',
               ].join(' ')}
             >
-              <div className="mb-3 flex items-baseline justify-between border-b border-[var(--line)] pb-2">
+              <div className="mb-3 flex items-center justify-between gap-2 border-b border-[var(--line)] pb-2">
                 <h2 className="text-[11px] font-semibold tracking-[0.16em] text-[var(--ink)]">
                   {col.label}
                 </h2>
-                <span className="font-dot text-lg font-bold leading-none text-[var(--ink)]">
-                  {tasks.length}
-                </span>
+                <div className="flex items-center gap-2">
+                  {col.id === 'done' && tasks.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={onArchiveDoneTasks}
+                      aria-label="Archive all done tasks"
+                      className="text-[10px] font-semibold tracking-[0.1em] text-[var(--ink-subtle)] transition-colors hover:text-[var(--ink)]"
+                    >
+                      ARCHIVE ALL
+                    </button>
+                  )}
+                  <span className="font-dot text-lg font-bold leading-none text-[var(--ink)]">
+                    {tasks.length}
+                  </span>
+                </div>
               </div>
 
               <div className="flex flex-1 flex-col gap-2.5">
@@ -251,7 +290,6 @@ export function KanbanView({
                   </div>
                 ) : (
                   tasks.map((task) => {
-                    const isActive = kanban.activeTaskId === task.id;
                     const { done, total } = getSubtaskProgress(task);
                     const pct = total > 0 ? Math.round((done / total) * 100) : 0;
                     const isAddingStep = addingStepForId === task.id;
@@ -268,10 +306,7 @@ export function KanbanView({
                           setDraggingId(null);
                           setDragOverCol(null);
                         }}
-                        className={[
-                          'rounded-lg border bg-[var(--surface-elevated)] p-3 transition-colors',
-                          isActive ? 'border-[var(--ink)]' : 'border-[var(--line)]',
-                        ].join(' ')}
+                        className="rounded-lg border border-[var(--line)] bg-[var(--surface-elevated)] p-3 transition-colors"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <p className="text-xs font-medium leading-relaxed text-[var(--ink)]">
@@ -473,8 +508,8 @@ export function KanbanView({
                           )}
                         </div>
 
-                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] pt-2.5">
-                          <div className="flex items-center gap-1">
+                        <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--line)] pt-2.5">
+                          <div>
                             {col.prev && (
                               <button
                                 type="button"
@@ -485,7 +520,10 @@ export function KanbanView({
                                 <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                               </button>
                             )}
-                            {col.next && (
+                          </div>
+
+                          <div>
+                            {col.next ? (
                               <button
                                 type="button"
                                 onClick={() => onMoveTask(task.id, col.next!)}
@@ -494,27 +532,20 @@ export function KanbanView({
                               >
                                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                               </button>
+                            ) : (
+                              col.id === 'done' && (
+                                <button
+                                  type="button"
+                                  onClick={() => onArchiveTask(task.id)}
+                                  aria-label={`Archive ${task.title}`}
+                                  className="inline-flex h-7 items-center gap-1 rounded-full border border-[var(--line)] px-2.5 text-[10px] font-semibold tracking-[0.1em] text-[var(--ink-muted)] transition-colors hover:border-[var(--ink)] hover:text-[var(--ink)]"
+                                >
+                                  <Archive className="h-3 w-3" aria-hidden="true" />
+                                  <span>ARCHIVE</span>
+                                </button>
+                              )
                             )}
-                            <span className="font-dot ml-1 text-xs text-[var(--ink-muted)]">
-                              {task.pomodoros}P
-                            </span>
                           </div>
-
-                          {col.id !== 'done' && (
-                            <button
-                              type="button"
-                              onClick={() => onLockInTask(task.id)}
-                              className={[
-                                'inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[10px] font-semibold tracking-[0.1em] transition-colors',
-                                isActive
-                                  ? 'border border-[var(--ink)] bg-transparent text-[var(--ink)]'
-                                  : 'bg-[var(--invert-bg)] text-[var(--invert-ink)] hover:opacity-85',
-                              ].join(' ')}
-                            >
-                              <Play className="h-2.5 w-2.5" fill="currentColor" aria-hidden="true" />
-                              <span>{isActive ? 'LOCKED IN' : 'LOCK IN'}</span>
-                            </button>
-                          )}
                         </div>
                       </article>
                     );
@@ -526,6 +557,15 @@ export function KanbanView({
         })}
       </div>
       </main>
+
+      <ArchiveDrawer
+        open={archiveOpen}
+        tasks={archivedTasks}
+        onClose={() => setArchiveOpen(false)}
+        onRestoreTask={onRestoreTask}
+        onDeleteTask={onDeleteTask}
+        onClearAll={onClearArchive}
+      />
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">

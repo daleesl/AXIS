@@ -26,3 +26,13 @@ Append-only record of major engineering choices (never overwrite older entries).
 - **Decision:** Do not build a password vault inside AXIS; recommend a dedicated audited vault (e.g., Bitwarden or 1Password). Kanban cards only accept optional non-sensitive reference links/notes.
 - **Rejected alternative:** Encrypting and storing real passwords in AXIS `localStorage`.
 - **Why:** A productivity app that embeds third-party YouTube iframes and uses browser storage is the wrong threat boundary for real credentials; one XSS or cleared cache could leak or wipe passwords.
+
+## 2026-12-30 — ADR-006: Decouple Kanban Board and Focus Timer into Standalone Tools
+- **Decision:** Remove `activeTaskId`, `pomodoros`, `LOCK IN` card buttons, and the Lock-In checklist dropdown so the Kanban Board and Focus Timer operate independently. Silently strip legacy `pomodoros` and `activeTaskId` keys when loading `axis.state.v1`.
+- **Rejected alternative:** Keeping task-to-timer binding via a Lock-In picker or smaller card icon.
+- **Why:** In real use the board and timer were operated separately; removing the unused coupling eliminates loud repeated CTA noise on every card, shrinks card height, and cleanly separates domain boundaries while preserving all saved tasks.
+
+## 2026-12-30 — ADR-007: In-Place `archivedAt` Archive Model + Right Slide-Over `ArchiveDrawer`
+- **Decision:** Store archive state as `archivedAt: number | null` on `KanbanTask` inside `tasksById` instead of creating a second array, and render archived tasks newest-first as minimized expandable cards inside a dedicated right slide-over `ArchiveDrawer`.
+- **Rejected alternative:** Separate `archivedTasks[]` collection, permanent `CLEAR` delete-only button, or a centered modal/sub-tab.
+- **Why:** A single `archivedAt` timestamp makes archiving and restoring lossless `O(1)` field updates with zero data copying and safe legacy defaults (`null`), while the right drawer reuses AXIS's `AudioDrawer` pattern and gives full vertical room for stacked minimized history cards without cluttering the active board.

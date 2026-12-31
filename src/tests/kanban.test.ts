@@ -2,21 +2,27 @@ import { describe, expect, it } from 'vitest';
 import {
   addSubtask,
   addTask,
+  archiveDoneTasks,
+  archiveTask,
+  clearArchivedTasks,
   createInitialKanbanState,
   deleteSubtask,
   deleteTask,
-  getActiveTask,
+  getArchivedTasks,
   getSubtaskProgress,
   getTasksByColumn,
-  incrementActiveTaskPomodoro,
-  lockInTask,
   moveTask,
+  restoreTask,
   toggleSubtask,
   updateSubtask,
   updateTask,
 } from '../domain/kanban';
 
 describe('kanban domain', () => {
+  it('initializes with an empty task map and no active task tracking', () => {
+    expect(createInitialKanbanState()).toEqual({ tasksById: {} });
+  });
+
   it('adds tasks to todo and orders them within each column', () => {
     let state = createInitialKanbanState();
     state = addTask(state, { title: 'Write spec', note: 'https://example.com' }, 100);
@@ -26,6 +32,7 @@ describe('kanban domain', () => {
     expect(todo).toHaveLength(2);
     expect(todo[0].title).toBe('Write spec');
     expect(todo[1].title).toBe('Build map');
+    expect('pomodoros' in todo[0]).toBe(false);
   });
 
   it('ignores blank task titles', () => {
@@ -33,38 +40,19 @@ describe('kanban domain', () => {
     expect(addTask(state, { title: '   ', note: '' }, 100)).toBe(state);
   });
 
-  it('locks in a task by moving it to doing and binding activeTaskId', () => {
-    let state = addTask(createInitialKanbanState(), { title: 'Ship timer', note: '' }, 100);
+  it('moves tasks across columns and deletes them cleanly', () => {
+    let state = addTask(createInitialKanbanState(), { title: 'Ship board', note: '' }, 100);
     const taskId = Object.keys(state.tasksById)[0];
 
-    state = lockInTask(state, taskId);
-    expect(state.activeTaskId).toBe(taskId);
-    expect(getActiveTask(state)?.title).toBe('Ship timer');
+    state = moveTask(state, taskId, 'doing');
     expect(state.tasksById[taskId].column).toBe('doing');
-  });
-
-  it('increments pomodoro count on the active task and moves across columns', () => {
-    let state = addTask(createInitialKanbanState(), { title: 'Audio engine', note: '' }, 100);
-    const taskId = Object.keys(state.tasksById)[0];
-
-    state = lockInTask(state, taskId);
-    state = incrementActiveTaskPomodoro(state);
-    state = incrementActiveTaskPomodoro(state);
-    expect(state.tasksById[taskId].pomodoros).toBe(2);
 
     state = moveTask(state, taskId, 'done');
     expect(state.tasksById[taskId].column).toBe('done');
-  });
-
-  it('clears activeTaskId cleanly when the active task is deleted', () => {
-    let state = addTask(createInitialKanbanState(), { title: 'Temp task', note: '' }, 100);
-    const taskId = Object.keys(state.tasksById)[0];
-    state = lockInTask(state, taskId);
 
     const next = deleteTask(state, taskId);
     expect(next.tasksById[taskId]).toBeUndefined();
-    expect(next.activeTaskId).toBeNull();
-    expect(getActiveTask(next)).toBeNull();
+    expect('activeTaskId' in next).toBe(false);
   });
 
   it('creates tasks with empty subtasks by default or trimmed non-empty subtasks when given', () => {
@@ -99,7 +87,7 @@ describe('kanban domain', () => {
     expect(getSubtaskProgress(state.tasksById[taskId])).toEqual({ done: 0, total: 3 });
   });
 
-  it('auto-moves cards on subtask toggle and clears activeTaskId when completed', () => {
+  it('auto-moves cards on subtask toggle across todo, doing, and done', () => {
     let state = addTask(
       createInitialKanbanState(),
       { title: 'Tingi', subtasks: ['Receipt scanner', 'Debt tab'] },
@@ -117,11 +105,9 @@ describe('kanban domain', () => {
     expect(state.tasksById[taskId].column).toBe('doing');
     expect(getSubtaskProgress(state.tasksById[taskId])).toEqual({ done: 0, total: 2 });
 
-    state = lockInTask(state, taskId);
     state = toggleSubtask(state, taskId, sub1.id);
     state = toggleSubtask(state, taskId, sub2.id);
     expect(state.tasksById[taskId].column).toBe('done');
-    expect(state.activeTaskId).toBeNull();
     expect(getSubtaskProgress(state.tasksById[taskId])).toEqual({ done: 2, total: 2 });
 
     state = toggleSubtask(state, taskId, sub1.id);
@@ -158,8 +144,6 @@ describe('kanban domain', () => {
     );
     const taskId = Object.keys(state.tasksById)[0];
     const [sub1, sub2] = state.tasksById[taskId].subtasks;
-    state = lockInTask(state, taskId);
-    state = incrementActiveTaskPomodoro(state);
     state = toggleSubtask(state, taskId, sub1.id);
     const originalCreatedAt = state.tasksById[taskId].createdAt;
     const originalOrder = state.tasksById[taskId].order;
@@ -185,10 +169,8 @@ describe('kanban domain', () => {
     const updated = state.tasksById[taskId];
     expect(updated.title).toBe('OJT Applications');
     expect(updated.note).toBe('Apply with MOA');
-    expect(updated.pomodoros).toBe(1);
     expect(updated.createdAt).toBe(originalCreatedAt);
     expect(updated.order).toBe(originalOrder);
-    expect(state.activeTaskId).toBe(taskId);
     expect(updated.subtasks.map((s) => ({ title: s.title, done: s.done }))).toEqual([
       { title: 'Xurpass PH', done: true },
       { title: 'Elinnov Technologies', done: false },
@@ -264,6 +246,71 @@ describe('kanban domain', () => {
       done: true,
     });
     expect(state.tasksById[taskId].column).toBe('doing');
-    expect(state.tasksById[taskId].pomodoros).toBe(0);
+  });
+
+  it('archives single and bulk DONE tasks, orders newest-archived first, restores, and clears archive', () => {
+    let state = createInitialKanbanState();
+    state = addTask(state, { title: 'Keep todo' }, 100);
+    state = addTask(state, { title: 'Keep doing' }, 110);
+    state = addTask(state, { title: 'First done', note: 'Notes A', subtasks: ['Step A'] }, 120);
+    state = addTask(state, { title: 'Second done' }, 130);
+    state = addTask(state, { title: 'Third done' }, 140);
+
+    const byTitle = (title: string) =>
+      Object.values(state.tasksById).find((t) => t.title === title)!;
+
+    expect(byTitle('Keep todo').archivedAt).toBeNull();
+
+    const doingId = byTitle('Keep doing').id;
+    const firstId = byTitle('First done').id;
+    const secondId = byTitle('Second done').id;
+    const thirdId = byTitle('Third done').id;
+
+    state = moveTask(state, doingId, 'doing');
+    state = moveTask(state, firstId, 'done');
+    state = moveTask(state, secondId, 'done');
+    state = moveTask(state, thirdId, 'done');
+
+    state = archiveTask(state, firstId, 1000);
+    expect(state.tasksById[firstId].archivedAt).toBe(1000);
+    expect(getTasksByColumn(state, 'done').map((t) => t.title)).toEqual([
+      'Second done',
+      'Third done',
+    ]);
+    expect(getArchivedTasks(state).map((t) => t.title)).toEqual(['First done']);
+
+    // re-archiving an already archived task or missing id is a no-op
+    expect(archiveTask(state, firstId, 2000)).toBe(state);
+    expect(archiveTask(state, 'missing', 2000)).toBe(state);
+
+    // bulk archive sweeps remaining DONE tasks while keeping todo/doing active; ties break deterministically
+    state = archiveDoneTasks(state, 2000);
+    expect(getTasksByColumn(state, 'todo').map((t) => t.title)).toEqual(['Keep todo']);
+    expect(getTasksByColumn(state, 'doing').map((t) => t.title)).toEqual(['Keep doing']);
+    expect(getTasksByColumn(state, 'done')).toEqual([]);
+    expect(getArchivedTasks(state).map((t) => t.title)).toEqual([
+      'Third done',
+      'Second done',
+      'First done',
+    ]);
+    expect(archiveDoneTasks(state, 3000)).toBe(state);
+
+    // restoring returns the card to done with note and subtasks intact
+    state = restoreTask(state, firstId);
+    expect(state.tasksById[firstId].archivedAt).toBeNull();
+    expect(state.tasksById[firstId].note).toBe('Notes A');
+    expect(state.tasksById[firstId].subtasks).toHaveLength(1);
+    expect(getTasksByColumn(state, 'done').map((t) => t.title)).toEqual(['First done']);
+    expect(restoreTask(state, firstId)).toBe(state);
+
+    // clearArchivedTasks removes only archived cards
+    state = clearArchivedTasks(state);
+    expect(getArchivedTasks(state)).toEqual([]);
+    expect(Object.values(state.tasksById).map((t) => t.title).sort()).toEqual([
+      'First done',
+      'Keep doing',
+      'Keep todo',
+    ]);
+    expect(clearArchivedTasks(state)).toBe(state);
   });
 });

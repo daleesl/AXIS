@@ -69,15 +69,14 @@ export interface KanbanTask {
   title: string;
   note: string;
   column: KanbanColumn;
-  pomodoros: number;
   subtasks: KanbanSubtask[];
   createdAt: number;
   order: number;
+  archivedAt: number | null;
 }
 
 export interface KanbanState {
   tasksById: Record<string, KanbanTask>;
-  activeTaskId: string | null;
 }
 
 export interface AppSettings {

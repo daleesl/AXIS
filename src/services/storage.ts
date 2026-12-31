@@ -125,13 +125,13 @@ function sanitizeKanbanTasks(raw: unknown): Record<string, KanbanTask> {
       title: candidate.title,
       note: typeof candidate.note === 'string' ? candidate.note : '',
       column,
-      pomodoros:
-        typeof candidate.pomodoros === 'number' && candidate.pomodoros >= 0
-          ? Math.floor(candidate.pomodoros)
-          : 0,
       subtasks: sanitizeSubtasks(candidate.subtasks),
       createdAt: typeof candidate.createdAt === 'number' ? candidate.createdAt : Date.now(),
       order: typeof candidate.order === 'number' ? candidate.order : 0,
+      archivedAt:
+        typeof candidate.archivedAt === 'number' && Number.isFinite(candidate.archivedAt)
+          ? candidate.archivedAt
+          : null,
     };
   }
   return result;
@@ -195,10 +195,6 @@ export function loadPersistedState(): PersistedState {
         ? (parsed.kanban as Record<string, unknown>)
         : {};
     const tasksById = sanitizeKanbanTasks(rawKanban.tasksById);
-    const activeTaskId =
-      typeof rawKanban.activeTaskId === 'string' && tasksById[rawKanban.activeTaskId]
-        ? rawKanban.activeTaskId
-        : null;
 
     const rawTimer =
       typeof parsed.timer === 'object' && parsed.timer !== null
@@ -230,7 +226,7 @@ export function loadPersistedState(): PersistedState {
         totalSummits,
         totalFocusSessions,
       },
-      kanban: { tasksById, activeTaskId },
+      kanban: { tasksById },
     };
   } catch {
     return defaults;

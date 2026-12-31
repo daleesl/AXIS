@@ -1,10 +1,12 @@
 import { expect, test } from '@playwright/test';
+import fs from 'node:fs';
 import path from 'node:path';
 
 const SHOT_DIR =
-  'C:/Users/dalea/.gemini/antigravity-cli/brain/e086718d-9f2b-4262-8ede-40a95dc3f7a8/scratch';
+  'C:/Users/dalea/.gemini/antigravity-cli/brain/cc785219-9ab3-4fe8-bfac-9b3a3306b632/scratch';
+fs.mkdirSync(SHOT_DIR, { recursive: true });
 
-test('Kanban card subtasks create, auto-move, persist, and sync with Lock-In view', async ({
+test('Standalone Kanban cards use split arrows, auto-move subtasks, archive to drawer, expand, restore, and confirm deletes', async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -46,10 +48,26 @@ test('Kanban card subtasks create, auto-move, persist, and sync with Lock-In vie
 
   await expect(todoCol).toContainText('Tingi');
   await expect(todoCol).toContainText('0/2');
+  await expect(page.getByRole('button', { name: /^lock in$/i })).toHaveCount(0);
+  await expect(page.getByText('0P', { exact: true })).toHaveCount(0);
+
+  // TO DO card keeps right arrow on the right edge
+  const todoCardBox = await todoCol.locator('article').first().boundingBox();
+  const todoRightArrowBox = await page.getByRole('button', { name: /move tingi right/i }).boundingBox();
+  expect(todoCardBox).not.toBeNull();
+  expect(todoRightArrowBox).not.toBeNull();
+  expect(todoRightArrowBox!.x).toBeGreaterThan(todoCardBox!.x + todoCardBox!.width / 2);
 
   await page.getByRole('checkbox', { name: /do the receipt scanner/i }).click();
   await expect(doingCol).toContainText('Tingi');
   await expect(doingCol).toContainText('1/2');
+
+  // IN PROGRESS card splits left and right arrows
+  const doingLeftBox = await page.getByRole('button', { name: /move tingi left/i }).boundingBox();
+  const doingRightBox = await page.getByRole('button', { name: /move tingi right/i }).boundingBox();
+  expect(doingLeftBox).not.toBeNull();
+  expect(doingRightBox).not.toBeNull();
+  expect(doingRightBox!.x).toBeGreaterThan(doingLeftBox!.x + 120);
 
   // Wait briefly for the 150ms debounced localStorage save before reloading
   await page.waitForTimeout(300);
@@ -68,22 +86,69 @@ test('Kanban card subtasks create, auto-move, persist, and sync with Lock-In vie
   await page.getByRole('button', { name: /cancel adding step/i }).click();
   await expect(doingCol).toContainText('1/3');
 
-  await page.screenshot({ path: path.join(SHOT_DIR, 'board-subtasks-desktop.png') });
-
-  await page.getByRole('button', { name: /^lock in$/i }).click();
-  const checklistToggle = page.getByRole('button', { name: /toggle active task checklist/i });
-  await expect(checklistToggle).toContainText('1/3');
-  await checklistToggle.click();
-  await page.screenshot({ path: path.join(SHOT_DIR, 'lockin-subtasks-desktop.png') });
-
+  // Complete remaining steps -> auto-moves to DONE
   await page.getByRole('checkbox', { name: /do the debt tab/i }).check();
   await page.getByRole('checkbox', { name: /polish ui/i }).click();
-  await expect(checklistToggle).toHaveCount(0);
-  await expect(page.getByLabel('Current intention')).toBeVisible();
-
-  await page.getByRole('button', { name: /board/i }).click();
   await expect(doneCol).toContainText('Tingi');
   await expect(doneCol).toContainText('3/3');
+
+  // Add a second flat task and move it to DONE with split arrows
+  await page.getByRole('button', { name: /^add$/i }).click();
+  await page.getByLabel('New task title').fill('Portfolio cleanup');
+  await page.getByLabel('Optional task note').fill('Check live links');
+  await page.getByRole('button', { name: /^add task$/i }).click();
+  await page.getByRole('button', { name: /move portfolio cleanup right/i }).click();
+  await page.getByRole('button', { name: /move portfolio cleanup right/i }).click();
+  await expect(doneCol).toContainText('Portfolio cleanup');
+
+  const doneLeftBox = await page.getByRole('button', { name: /move tingi left/i }).boundingBox();
+  const doneArchiveBox = await page.getByRole('button', { name: /archive tingi/i }).boundingBox();
+  expect(doneLeftBox).not.toBeNull();
+  expect(doneArchiveBox).not.toBeNull();
+  expect(doneArchiveBox!.x).toBeGreaterThan(doneLeftBox!.x + 120);
+
+  await page.screenshot({ path: path.join(SHOT_DIR, 'board-standalone-desktop.png') });
+
+  // Archive Tingi individually, then sweep remaining DONE card via ARCHIVE ALL
+  await page.getByRole('button', { name: /archive tingi/i }).click();
+  await expect(doneCol).not.toContainText('Tingi');
+  await expect(page.getByRole('button', { name: /open archive \(1\)/i })).toBeVisible();
+
+  await page.getByRole('button', { name: /archive all done tasks/i }).click();
+  await expect(doneCol).not.toContainText('Portfolio cleanup');
+  await expect(page.getByRole('button', { name: /open archive \(2\)/i })).toBeVisible();
+
+  // Reload to verify archived state persists
+  await page.waitForTimeout(300);
+  await page.reload();
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: /board/i }).click();
+
+  await page.getByRole('button', { name: /open archive \(2\)/i }).click();
+  const archiveDrawer = page.getByRole('dialog', { name: /archived tasks/i });
+  await expect(archiveDrawer).toBeVisible();
+  const tingiSummary = archiveDrawer.getByRole('button', { name: /^tingi\b/i });
+  await expect(tingiSummary).toHaveAttribute('aria-expanded', 'false');
+  await expect(archiveDrawer).not.toContainText('Do the receipt scanner');
+
+  await tingiSummary.click();
+  await expect(tingiSummary).toHaveAttribute('aria-expanded', 'true');
+  await expect(archiveDrawer).toContainText('Do the receipt scanner');
+  await expect(archiveDrawer).toContainText('Polish UI');
+  await page.screenshot({ path: path.join(SHOT_DIR, 'archive-drawer-desktop.png') });
+
+  // Delete confirmation Escape closes only ConfirmDialog, not ArchiveDrawer
+  await archiveDrawer.getByRole('button', { name: /delete archived task tingi/i }).click();
+  await expect(page.getByRole('alertdialog', { name: /delete task/i })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('alertdialog', { name: /delete task/i })).toHaveCount(0);
+  await expect(archiveDrawer).toBeVisible();
+
+  // Restore Tingi back to DONE
+  await archiveDrawer.getByRole('button', { name: /restore tingi/i }).click();
+  await expect(doneCol).toContainText('Tingi');
+  await page.getByRole('button', { name: /close archive drawer/i }).click();
+  await expect(page.getByRole('button', { name: /open archive \(1\)/i })).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(200);
@@ -91,7 +156,7 @@ test('Kanban card subtasks create, auto-move, persist, and sync with Lock-In vie
     () => document.documentElement.scrollWidth > window.innerWidth + 1,
   );
   expect(hasHorizontalOverflow).toBe(false);
-  await page.screenshot({ path: path.join(SHOT_DIR, 'board-subtasks-mobile.png') });
+  await page.screenshot({ path: path.join(SHOT_DIR, 'board-archive-mobile.png') });
 
   expect(errors).toEqual([]);
   expect(failedLocalRequests).toEqual([]);
