@@ -101,13 +101,13 @@ describe('storage service', () => {
       title: 'Tingi',
       note: '',
       column: 'doing',
-      pomodoros: 1,
       subtasks: [
         { id: 's-1', title: 'Receipt scanner', done: true },
         { id: 's-2', title: 'Debt tab', done: false },
       ],
       createdAt: 100,
       order: 0,
+      archivedAt: 1700000000000,
     };
 
     savePersistedState(state);
@@ -116,6 +116,7 @@ describe('storage service', () => {
       { id: 's-1', title: 'Receipt scanner', done: true },
       { id: 's-2', title: 'Debt tab', done: false },
     ]);
+    expect(loaded.kanban.tasksById['t-1'].archivedAt).toBe(1700000000000);
   });
 
   it('defaults legacy tasks without subtasks to [] and sanitizes malformed subtask entries', () => {
@@ -130,7 +131,7 @@ describe('storage service', () => {
               title: 'Legacy task',
               note: '',
               column: 'todo',
-              pomodoros: 0,
+              pomodoros: 3,
               createdAt: 10,
               order: 0,
             },
@@ -141,6 +142,7 @@ describe('storage service', () => {
               column: 'doing',
               pomodoros: 0,
               subtasks: 'not-an-array',
+              archivedAt: 'bad',
               createdAt: 20,
               order: 0,
             },
@@ -157,6 +159,7 @@ describe('storage service', () => {
                 { id: 'ok-1', title: '  Keep me  ', done: 'yes' },
                 { title: 'Missing id', done: true },
               ],
+              archivedAt: Number.NaN,
               createdAt: 30,
               order: 1,
             },
@@ -168,7 +171,12 @@ describe('storage service', () => {
 
     const loaded = loadPersistedState();
     expect(loaded.kanban.tasksById.legacy.subtasks).toEqual([]);
+    expect(loaded.kanban.tasksById.legacy.archivedAt).toBeNull();
+    expect('pomodoros' in loaded.kanban.tasksById.legacy).toBe(false);
+    expect('activeTaskId' in loaded.kanban).toBe(false);
     expect(loaded.kanban.tasksById.corrupt.subtasks).toEqual([]);
+    expect(loaded.kanban.tasksById.corrupt.archivedAt).toBeNull();
+    expect(loaded.kanban.tasksById.mixed.archivedAt).toBeNull();
     expect(loaded.kanban.tasksById.mixed.subtasks).toHaveLength(2);
     expect(loaded.kanban.tasksById.mixed.subtasks[0]).toEqual({
       id: 'ok-1',
